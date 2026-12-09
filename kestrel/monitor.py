@@ -64,8 +64,12 @@ def feed_items(data, terms, now):
             term.casefold() in (title + " " + summary).casefold() for term in terms
         ):
             continue
-        link = fields.get("link")
-        url = (link.get("href") or link.text or "").strip() if link is not None else ""
+        links = (
+            (link.get("href") or link.text or "").strip()
+            for link in node
+            if link.tag.rsplit("}", 1)[-1] == "link" and link.get("rel", "alternate") == "alternate"
+        )
+        url = next((link for link in links if link.startswith(("https://", "http://"))), "")
         published = parse_date(value(fields, "published", "pubDate", "updated", "date"))
         if not url.startswith(("https://", "http://")) or not published:
             continue

@@ -28,6 +28,17 @@ def test_rss_ignores_unrelated_and_undated_entries():
     assert found == list(feed_items(rss, ["portal"], now))
 
 
+def test_atom_uses_article_link_when_an_enclosure_turns_up_last():
+    now = datetime(2026, 12, 9, tzinfo=UTC)
+    atom = b"""<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+      <title>Portal announcement</title><updated>2026-12-08T12:00:00Z</updated>
+      <link rel="alternate" href="https://example.test/article"/>
+      <link rel="enclosure" href="https://example.test/video"/>
+    </entry></feed>"""
+    found = list(feed_items(atom, ["portal"], now))
+    assert str(found[0].url) == "https://example.test/article"
+
+
 def test_paper_fill_respects_depth_and_fees():
     snapshot = MarketQuote(
         observed_at=datetime.now(UTC),
