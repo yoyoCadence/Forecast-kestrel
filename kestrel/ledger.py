@@ -115,7 +115,6 @@ class Ledger:
             ).fetchone()
             if row:
                 return saved(row, payload)
-            self.require_open(conn, slug)
             require(evidence.available_at <= datetime.now(UTC), "Evidence cannot be future-dated")
             row = conn.execute(
                 "INSERT INTO evidence (event_slug, id, payload) VALUES (%s, %s, %s) RETURNING *",

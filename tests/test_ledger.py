@@ -132,7 +132,22 @@ def test_early_resolution_excludes_late_and_keeps_replay_separate(client):
         ).status_code
         == 201
     )
-    replay = forecast_payload(mode="replay", as_of=as_of)
+    source_id = str(uuid4())
+    assert (
+        client.post(
+            base + "/evidence",
+            json={
+                "id": source_id,
+                "url": "https://example.com/archives",
+                "title": "Archived source",
+                "summary": "Dated evidence recovered after settlement.",
+                "source_cluster": "archives",
+                "available_at": as_of,
+            },
+        ).status_code
+        == 201
+    )
+    replay = forecast_payload(mode="replay", as_of=as_of, evidence_ids=[source_id])
     assert client.post(base + "/forecasts", json=replay).status_code == 201
     assert [item["mode"] for item in client.get(base + "/scores").json()] == ["replay"]
 
