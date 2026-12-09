@@ -11,8 +11,8 @@ PROTOCOL = "forecast-v1"
 
 INSTRUCTIONS = {
     "blind": (
-        "Give a probability for the exact binary event using an outside-view base rate and "
-        "competing hypotheses. Identify the strongest contradictory signal and material gaps. "
+        "Give a probability for the exact binary event using methods suited to the event and data. "
+        "Use an outside-view base rate and competing hypotheses when informative. Explain the method choice, strongest contradictory signal and material gaps. "
         "Reference only supplied evidence IDs and distinguish assumptions from evidence."
     ),
     "reviewed": (

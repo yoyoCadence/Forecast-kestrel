@@ -11,6 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .dashboard import mount_dashboard
 from .evaluation import evaluate, paper_fill
+from .learning import calibrate_review
 from .ledger import Ledger, LedgerError, Saved, bayes, require, score
 from .markets import Polymarket
 from .models import (
@@ -215,6 +216,18 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
             ),
             response,
         )
+
+    @app.post("/v1/events/{slug}/forecasts/{forecast_id}/calibration", dependencies=secured)
+    def calibrate_forecast(slug: Slug, forecast_id: UUID):
+        timeline = ledger.timeline(slug)
+        parent = next((r for r in timeline["forecasts"] if r["id"] == forecast_id), None)
+        require(parent is not None, "Forecast not found", 404)
+        require(parent["stage"] == "reviewed" and parent["mode"] == "live",
+                "Calibration requires a live reviewed forecast")
+        event = Event.model_validate({
+            key: value for key, value in timeline["event"].items() if key != "created_at"
+        })
+        return calibrate_review(ledger, event, parent)
 
     @app.get("/v1/evaluation", dependencies=secured)
     def evaluation(

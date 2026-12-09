@@ -137,3 +137,22 @@ become evidence, and the dashboard links them alongside their summaries. Source 
 provenance. Evidence in this live workflow is timestamped at its web retrieval time. The
 researcher filters known prediction-market domains and is instructed to exclude market probabilities. The natural-language workflow creates a custom event. Import
 a Polymarket contract explicitly to calculate a market benchmark for its exact conditions.
+
+## Adaptive reasoning and validated learning
+
+Read [ADR-001](docs/design-philosophy.md) for the architecture and roadmap.
+ChatGPT can read AGENTS.md, choose its own suitable reasoning methods, use the optional
+standard-library math helpers, and generate a raw forecast without a paid API key.
+
+The service runs shrink-v1 after review and appends a calibrated child only when a
+same-method, same-category, same-horizon live cohort passes chronological group-held-out
+validation. Raw forecasts are unchanged; a cold start or failed test returns identity.
+The run response includes a calibration report (group counts, Brier gains, audit hash).
+For manual forecasts, POST /v1/events/{slug}/forecasts/{forecast_id}/calibration
+after recording a live reviewed forecast. This route invokes no language model API.
+
+For isolated Python execution, run `python -m kestrel.calibration < snapshot.json`
+with probability, cutoff (aware ISO-8601), exclude_group, and observations (the fields of
+Observation in calibration.py). Supply only a prefiltered comparable cohort from a trusted
+ledger export; the offline module cannot verify provenance by itself. Synthetic examples
+are tests, not model-training data. No calibrated result is claimed without actual data.

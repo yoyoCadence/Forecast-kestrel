@@ -258,9 +258,15 @@ class QuestionResearch:
             reviewed = next(
                 row for row in result["forecast_versions"] if row["stage"] == "reviewed"
             )
+            calibrated = next(
+                (row for row in result["forecast_versions"] if row["stage"] == "calibrated"),
+                None,
+            )
             forecast = jsonable_encoder(
                 {
-                    "probability": reviewed["probability"],
+                    "probability": (calibrated or reviewed)["probability"],
+                    "raw_probability": reviewed["probability"],
+                    "calibration": result["calibration"],
                     "run_id": job_id,
                     "event_slug": event.slug,
                     "forecast_versions": result["forecast_versions"],
