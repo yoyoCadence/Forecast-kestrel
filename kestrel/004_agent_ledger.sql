@@ -156,8 +156,8 @@ BEGIN
             AND previous.payload->>'run_id' = round_id::text
             AND previous.payload->>'method' = p->>'method'
             AND kestrel_agent.aware(previous.payload->>'as_of') = cutoff
-            AND previous.payload->'evidence_ids' @> p->'evidence_ids'
-            AND p->'evidence_ids' @> previous.payload->'evidence_ids',
+            AND (previous.payload->'evidence_ids') @> (p->'evidence_ids')
+            AND (p->'evidence_ids') @> (previous.payload->'evidence_ids'),
             'Review must use the same blind round, method, cutoff and evidence');
     END IF;
     SELECT coalesce(max(version),0)+1 INTO next_version FROM public.forecasts WHERE event_slug = s;
