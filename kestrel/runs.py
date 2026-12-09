@@ -40,6 +40,9 @@ class ForecastRuns:
             "forecast_versions": forecasts,
             "market_status": run["payload"]["market_status"] if run["completed_at"] else "pending",
             "market_quote": run["payload"]["quote"] if run["completed_at"] else None,
+            "execution_quote": run["payload"].get("execution_quote")
+            if run["completed_at"]
+            else None,
         }
 
     def start(self, slug, run_id, timeline, event):
@@ -145,6 +148,12 @@ class ForecastRuns:
                 metadata["market_status"] = "stale_at_review"
             else:
                 self.seal_benchmarks(event.slug, run, ids, quote, reviewed, evidence_ids, existing)
+                try:
+                    execution_quote = self.markets.quote(event)
+                except LedgerError:
+                    execution_quote = None
+                if execution_quote and execution_quote.observed_at < event.deadline:
+                    metadata["execution_quote"] = execution_quote.model_dump(mode="json")
 
         with self.ledger.connect() as conn:
             conn.execute(

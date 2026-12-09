@@ -7,6 +7,7 @@ name = "forecast-kestrel"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
+    "defusedxml>=0.7,<1",
     "fastapi>=0.115,<1",
     "httpx[socks]>=0.28,<1",
     "psycopg[binary]>=3.2,<4",
@@ -19,6 +20,7 @@ dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
 
 [project.scripts]
 kestrel = "kestrel.cli:main"
+kestrel-monitor = "kestrel.monitor:main"
 
 [tool.setuptools.package-data]
 kestrel = ["*.sql"]

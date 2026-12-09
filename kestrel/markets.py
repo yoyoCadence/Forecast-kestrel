@@ -1,6 +1,6 @@
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -51,8 +51,7 @@ class Polymarket:
         except (httpx.HTTPError, ValueError) as err:
             raise LedgerError(502, "Polymarket data is currently unavailable") from err
 
-    def import_event(self, spec: MarketImport) -> Event:
-        slug = market_slug(str(spec.url))
+    def lookup(self, slug: str):
         market = self.request(f"{GAMMA}/markets/slug/{slug}", missing_ok=True)
         if market is None:
             event = self.request(f"{GAMMA}/events/slug/{slug}", missing_ok=True)
@@ -60,6 +59,10 @@ class Polymarket:
             if len(markets) != 1:
                 raise LedgerError(422, "Select the exact binary market within the Polymarket event")
             market = markets[0]
+        return market
+
+    def import_event(self, spec: MarketImport) -> Event:
+        market = self.lookup(market_slug(str(spec.url)))
         try:
             outcomes = [str(outcome).casefold() for outcome in array(market["outcomes"])]
             tokens = [str(token) for token in array(market["clobTokenIds"])]
@@ -101,3 +104,67 @@ class Polymarket:
         yes = book(event.market_yes_token)
         no = book(event.market_no_token)
         return MarketQuote(observed_at=datetime.now(UTC), yes=yes, no=no)
+
+    def historical_price(self, event: Event, cutoff: datetime):
+        data = self.request(
+            "https://data-api.polymarket.com/v2/prices-history",
+            params={"token_id": event.market_yes_token, "as_of": int(cutoff.timestamp())},
+        )
+        try:
+            candidates = [
+                (datetime.fromtimestamp(row["timestamp"], UTC), float(row["price"]))
+                for row in data["data"]
+            ]
+        except (KeyError, TypeError, ValueError, OverflowError, OSError) as err:
+            raise LedgerError(502, "Polymarket returned invalid price history") from err
+        eligible = [
+            (timestamp, price)
+            for timestamp, price in candidates
+            if timedelta() <= cutoff - timestamp <= timedelta(days=1) and 0 <= price <= 1
+        ]
+        if not eligible:
+            raise LedgerError(404, "No historical price within 24 hours before the cut-off")
+        return max(eligible, key=lambda item: item[0])
+
+    def outcome(self, event: Event):
+        market = self.lookup(market_slug(str(event.market_url)))
+        try:
+            if market["conditionId"] != event.market_condition_id:
+                raise ValueError("Market condition changed")
+            if not market["closed"] or market.get("umaResolutionStatus") != "resolved":
+                raise LedgerError(409, "Polymarket has not reported a final resolution")
+            labels = [str(label).casefold() for label in array(market["outcomes"])]
+            prices = [float(price) for price in array(market["outcomePrices"])]
+            if sorted(labels) != ["no", "yes"] or sorted(prices) != [0, 1]:
+                raise LedgerError(409, "Settlement requires manual review")
+            return labels[prices.index(1)]
+        except (KeyError, TypeError, ValueError) as err:
+            raise LedgerError(502, "Polymarket returned an invalid settlement response") from err
+
+    def discover(self, query, limit):
+        payload = self.request(
+            f"{GAMMA}/public-search",
+            params={
+                "q": query,
+                "events_status": "active",
+                "limit_per_type": limit,
+            },
+        )
+        matches = []
+        for event in payload.get("events", []):
+            for market in event.get("markets", []):
+                if market.get("active") is not True or market.get("closed") is not False:
+                    continue
+                if not market.get("slug") or not market.get("question") or not event.get("slug"):
+                    continue
+                matches.append(
+                    {
+                        "question": market["question"],
+                        "event_slug": event["slug"],
+                        "url": f"https://polymarket.com/event/{event['slug']}/{market['slug']}",
+                        "provider_end_at": market.get("endDate"),
+                    }
+                )
+                if len(matches) == limit:
+                    return matches
+        return matches
