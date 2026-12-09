@@ -1,0 +1,19 @@
+# Forecast Kestrel
+
+Use the service's OpenAPI at `/openapi.json` for request schemas. Run the CLI with
+`KESTREL_API_URL` and `KESTREL_API_TOKEN` from the operator's environment. Use the same
+slug when retrying event creation and the same UUID when retrying evidence or forecast writes.
+
+1. Convert the prompt into a binary event with an explicit deadline, time zone, evidence source,
+   and criteria for Yes, No, and void. Use the same event group for related expiry contracts.
+2. Register dated evidence. Group syndicated and derivative coverage under the originating
+   source cluster. Record when a source became available and let the service timestamp ingestion.
+3. Submit the first probability before seeing any market quote. Record the information cut-off,
+   the method, the evidence IDs, the base rate and competing explanations in the rationale.
+4. Submit a separate reviewed version with counterevidence and a parent ID. A Bayesian update
+   carries forward evidence IDs and records its likelihood ratio and assumptions.
+5. Resolve only against the registered rules. Use legacy for imported forecasts and replay for
+   retrospective runs. Keep those cohorts separate from prospective forecasts.
+
+Keep tokens, database credentials, and user-supplied evidence out of the public repository.
+Run `python -m ruff check .` and the PostgreSQL integration tests before publishing a change.
