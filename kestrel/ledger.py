@@ -41,7 +41,9 @@ def unpack(row: dict) -> dict:
 
 
 def saved(row, payload):
-    require(row["payload"] == payload, "Identifier already exists with different data", 409)
+    old = {key: value for key, value in row["payload"].items() if value is not None}
+    new = {key: value for key, value in payload.items() if value is not None}
+    require(old == new, "Identifier already exists with different data", 409)
     return Saved(unpack(row), False)
 
 

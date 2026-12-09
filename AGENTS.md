@@ -15,5 +15,11 @@ slug when retrying event creation and the same UUID when retrying evidence or fo
 5. Resolve only against the registered rules. Use legacy for imported forecasts and replay for
    retrospective runs. Keep those cohorts separate from prospective forecasts.
 
+The automated run endpoint is `PUT /v1/events/{slug}/runs/{uuid}`. It works for both custom
+and market events. For market events, use `POST /v1/markets/import` with the exact contract URL
+and verify the deadline against the full rules. A scheduled retry reuses its run UUID. A new
+observation or forecasting round gets a new UUID. Use trusted sources with price information
+removed when preparing the evidence for model requests.
+
 Keep tokens, database credentials, and user-supplied evidence out of the public repository.
 Run `python -m ruff check .` and the PostgreSQL integration tests before publishing a change.
