@@ -25,7 +25,7 @@ def main():
             base_url.rstrip("/") + args.path,
             headers={"Authorization": f"Bearer {token}"},
             json=data,
-            timeout=90,
+            timeout=180,
         )
     except httpx.RequestError as err:
         parser.exit(1, f"{err}\n")

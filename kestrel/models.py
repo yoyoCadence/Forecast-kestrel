@@ -40,6 +40,9 @@ class Event(Input):
     category: Slug
     group: Slug
     market_url: HttpUrl | None = None
+    market_condition_id: ShortText | None = None
+    market_yes_token: ShortText | None = None
+    market_no_token: ShortText | None = None
 
 
 class Evidence(Input):
@@ -62,10 +65,48 @@ class Forecast(Input):
     evidence_ids: list[UUID] = Field(default_factory=list, max_length=100)
     parent_id: UUID | None = None
     likelihood_ratio: PositiveRatio | None = None
+    run_id: UUID | None = None
 
 
 class Resolution(Input):
     outcome: Outcome
     effective_at: AwareDatetime
     source_url: HttpUrl
+    rationale: Note
+
+
+class MarketImport(Input):
+    url: HttpUrl
+    slug: Slug
+    category: Slug
+    group: Slug
+    deadline: AwareDatetime
+
+
+class BookLevel(Input):
+    price: Annotated[float, Field(gt=0, lt=1)]
+    size: PositiveRatio
+
+
+class OrderBook(Input):
+    bids: list[BookLevel]
+    asks: list[BookLevel]
+
+
+class MarketQuote(Input):
+    observed_at: AwareDatetime
+    yes: OrderBook
+    no: OrderBook
+
+    @property
+    def midpoint(self):
+        if not self.yes.bids or not self.yes.asks:
+            return None
+        bid = max(level.price for level in self.yes.bids)
+        ask = min(level.price for level in self.yes.asks)
+        return (bid + ask) / 2 if bid <= ask else None
+
+
+class ModelPrediction(Input):
+    probability: Probability
     rationale: Note

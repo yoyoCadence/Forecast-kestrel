@@ -2,28 +2,41 @@ import os
 import secrets
 from contextlib import asynccontextmanager
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .ledger import Ledger, LedgerError, Saved, score
-from .models import Event, Evidence, Forecast, Resolution, Slug
+from .markets import Polymarket
+from .models import Event, Evidence, Forecast, MarketImport, Resolution, Slug
+from .predictor import OpenAIPredictor
+from .runs import ForecastRuns
 
 
-def create_app(dsn=None, token=None):
+def create_app(dsn=None, token=None, *, market_client=None, predictor=None):
     dsn = dsn or os.environ.get("KESTREL_DATABASE_URL")
     token = token or os.environ.get("KESTREL_API_TOKEN")
     if not dsn or not token:
         raise RuntimeError("Set KESTREL_DATABASE_URL and KESTREL_API_TOKEN")
     ledger = Ledger(dsn)
+    markets = market_client or Polymarket()
+    model = predictor or OpenAIPredictor()
+    runner = ForecastRuns(ledger, model, markets)
 
     @asynccontextmanager
     async def lifespan(_app):
         from starlette.concurrency import run_in_threadpool
 
-        await run_in_threadpool(ledger.migrate)
-        yield
+        try:
+            await run_in_threadpool(ledger.migrate)
+            yield
+        finally:
+            if market_client is None:
+                await run_in_threadpool(markets.http.close)
+            if predictor is None:
+                await run_in_threadpool(model.http.close)
 
     app = FastAPI(title="Forecast Kestrel", version="0.1.0", lifespan=lifespan)
     bearer = HTTPBearer(auto_error=False)
@@ -79,5 +92,17 @@ def create_app(dsn=None, token=None):
     @app.get("/v1/events/{slug}/scores", dependencies=secured)
     def scores(slug: Slug):
         return score(ledger.timeline(slug))
+
+    @app.post("/v1/markets/import", dependencies=secured, status_code=201)
+    def import_market(spec: MarketImport, response: Response):
+        return result(ledger.create_event(markets.import_event(spec)), response)
+
+    @app.put("/v1/events/{slug}/runs/{run_id}", dependencies=secured)
+    def run_forecast(slug: Slug, run_id: UUID):
+        return runner.execute(slug, run_id)
+
+    @app.get("/v1/events/{slug}/runs/{run_id}", dependencies=secured)
+    def read_run(slug: Slug, run_id: UUID):
+        return runner.read(slug, run_id)
 
     return app
