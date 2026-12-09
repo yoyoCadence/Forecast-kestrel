@@ -93,3 +93,87 @@ def test_policy_evaluation_without_a_market_and_no_selection_bias():
     assert result["policy_brier"] == pytest.approx(.185)
     assert result["brier_gain"] == pytest.approx(.225)
     assert evaluate_learning(rows, "replay", 48, 24) == []
+
+
+def test_ledger_approved_calibration_and_manual_retry():
+    import os
+    from uuid import uuid4
+
+    from fastapi.testclient import TestClient
+    from psycopg.types.json import Jsonb
+
+    from kestrel.api import create_app
+    from kestrel.ledger import Ledger
+
+    dsn = os.environ.get("KESTREL_TEST_DATABASE_URL")
+    if not dsn:
+        pytest.skip("Set KESTREL_TEST_DATABASE_URL for PostgreSQL integration tests")
+    # Synthetic historical fixtures in the CI test database only.
+    ledger = Ledger(dsn)
+    ledger.migrate()
+    prefix = f"learn-{uuid4().hex}"
+    method = f"fixture/{prefix}"
+    now = datetime.now(UTC)
+    with ledger.connect() as conn:
+        for index, sample in enumerate(observations()):
+            slug = f"{prefix}-{index}"
+            shift = now - CUTOFF
+            forecast_at = sample.as_of + shift
+            forecast_recorded = sample.forecast_recorded + shift
+            resolved = sample.resolved_at + shift
+            resolution_recorded = sample.resolution_recorded + shift
+            event = {
+                "slug": slug, "group": slug, "category": prefix,
+                "deadline": (forecast_at + timedelta(days=1)).isoformat(),
+            }
+            forecast = {
+                "id": str(uuid4()), "stage": "reviewed", "mode": "live",
+                "as_of": forecast_at.isoformat(), "method": method,
+                "probability": sample.probability,
+            }
+            resolution = {
+                "outcome": "yes" if sample.outcome else "no",
+                "effective_at": resolved.isoformat(),
+            }
+            conn.execute(
+                "INSERT INTO events (slug, payload) VALUES (%s, %s)", (slug, Jsonb(event))
+            )
+            conn.execute(
+                "INSERT INTO forecasts (event_slug,id,version,payload,recorded_at) "
+                "VALUES (%s,%s,1,%s,%s)",
+                (slug, forecast["id"], Jsonb(forecast), forecast_recorded),
+            )
+            conn.execute(
+                "INSERT INTO resolutions (event_slug,payload,recorded_at) VALUES (%s,%s,%s)",
+                (slug, Jsonb(resolution), resolution_recorded),
+            )
+    with TestClient(create_app(dsn, "test-token"),
+                    headers={"Authorization": "Bearer test-token"}) as client:
+        slug = f"{prefix}-target"
+        event = {
+            "slug": slug, "group": slug, "category": prefix,
+            "question": "Will this synthetic event resolve yes?",
+            "deadline": (now + timedelta(hours=23)).isoformat(),
+            "rules": "Synthetic fixture only; no real outcome.",
+            "resolution_sources": ["https://example.test/"],
+        }
+        assert client.post("/v1/events", json=event).status_code == 201
+        parent = {
+            "id": str(uuid4()), "stage": "reviewed", "method": method,
+            "as_of": now.isoformat(), "probability": .9, "rationale": "Fixture only",
+        }
+        url = f"/v1/events/{slug}/forecasts"
+        assert client.post(url, json=parent).status_code == 201
+        path = f"{url}/{parent['id']}/calibration"
+        first = client.post(path)
+        assert first.status_code == 200, first.text
+        data = first.json()
+        assert data["report"]["approved"]
+        assert data["forecast"]["stage"] == "calibrated"
+        assert data["forecast"]["probability"] < .9
+        assert client.post(path).json() == data
+        timeline = client.get(f"/v1/events/{slug}").json()["forecasts"]
+        assert [row["stage"] for row in timeline] == ["reviewed", "calibrated"]
+        assert timeline[0]["probability"] == .9
+        assert client.post(url, json={**parent, "id": str(uuid4()),
+                                     "stage": "calibrated"}).status_code == 422

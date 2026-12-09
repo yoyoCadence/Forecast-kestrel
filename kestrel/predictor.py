@@ -17,7 +17,7 @@ INSTRUCTIONS = {
         "Reference only supplied evidence IDs and distinguish assumptions from evidence."
     ),
     "reviewed": (
-        "Audit the draft as an adversarial reviewer. Challenge the reference class, timeline, "
+        "Audit the draft as an adversarial reviewer. Challenge the chosen method and any reference class, timeline, "
         "resolution rule, source dependence and confirmation bias. Consider the strongest case "
         "for both outcomes, then provide your own revised probability and rationale."
     ),

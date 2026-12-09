@@ -72,3 +72,7 @@ research tools. This mode requires neither an OpenAI API key nor a running Kestr
   category, and horizon; if no such cohort is available, leave the raw probability unchanged.
 - Log calibration eligibility and report why no correction was applied. Revalidate whenever
   the model or protocol changes. No claim of improved accuracy without prospective evidence.
+
+For timing distributions, keep the raw coherent distribution unless a jointly validated
+calibration can preserve monotonic cumulative probabilities. Do not splice independent
+binary corrections into a distribution without checking coherence.

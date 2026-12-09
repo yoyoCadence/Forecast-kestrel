@@ -79,3 +79,8 @@ unadjusted cases and custom questions with no market quote. Method/version and c
 cohorts are reported separately. The forecast-v2 prompt does not pool with v1.
 
 This is the initial feedback loop, not proof of forecasting superiority.
+
+For multi-deadline timing questions, binary calibration is not a joint survival model.
+Different horizon buckets can produce non-monotonic cumulative probabilities. Do not
+publish independently corrected timing buckets as a distribution without a separate
+validated coherence procedure; preserve the raw coherent distribution in the meantime.
