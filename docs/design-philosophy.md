@@ -84,3 +84,13 @@ For multi-deadline timing questions, binary calibration is not a joint survival 
 Different horizon buckets can produce non-monotonic cumulative probabilities. Do not
 publish independently corrected timing buckets as a distribution without a separate
 validated coherence procedure; preserve the raw coherent distribution in the meantime.
+
+## Phase 3: private durable memory
+
+Keep the private ledger outside the public source repository. The authenticated
+direct SQL path and dependency-free Python adapter allow ChatGPT research and reasoning
+to reuse the same PostgreSQL data and the existing learning gate without a hosted
+model API. The owner remains a trusted operator; database guards ensure structural
+consistency, not independent verification of externally executed Python or evidence.
+See [agent-ledger.md](agent-ledger.md). This is infrastructure, not a measured
+accuracy gain.

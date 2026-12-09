@@ -163,3 +163,13 @@ must be restarted with a new run identifier (their existing records are preserve
 The evaluation response includes a learning section and the dashboard includes a policy
 comparison for live reviewed forecasts with or without market data. Missing calibrated
 children use the raw forecast, and only matching parent-child pairs are compared.
+
+## Private ChatGPT persistence without a hosted API
+
+Migration 004 adds authenticated direct SQL entry points for the private PostgreSQL
+ledger, and `python -m kestrel.agent_calibration` runs the existing calibration
+algorithm on the connector-exported point-in-time snapshot. See
+[agent-ledger.md](docs/agent-ledger.md) for event/evidence registration, blind sealing,
+review, audited calibration, settlement and limits. No extra model API key or public
+service is needed. The SQL connector does not independently execute Python's
+bootstrap; it accepts the audited output of the trusted operator's canonical run.
