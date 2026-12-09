@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ event.question }} · Forecast Kestrel{% endblock %}
+{% block content %}
+  <a class="back" href="/dashboard">← All events</a>
+  <div class="intro event-intro">
+    <div>
+      <p class="meta">{{ event.category | replace('-', ' ') }}</p>
+      <h1>{{ event.question }}</h1>
+      <p class="date">Deadline {{ event.deadline | date_text }}</p>
+    </div>
+    <span class="state" data-state="{{ resolution.outcome if resolution else 'open' }}">{{ resolution.outcome if resolution else "open" }}</span>
+  </div>
+  <div class="layout">
+    <section aria-labelledby="forecast-heading">
+      <h2 id="forecast-heading">Forecast timeline</h2>
+      {% if forecasts %}
+        <ol class="timeline">
+          {% for forecast in forecasts | reverse %}
+            <li class="panel revision">
+              <div class="revision-head">
+                <div>
+                  <h3>{{ forecast.stage | capitalize }} <span>v{{ forecast.version }}</span></h3>
+                  <p class="date">{{ forecast.as_of | date_text }}{% if forecast.mode != "live" %} · {{ forecast.mode }}{% endif %}</p>
+                </div>
+                <p class="probability">{{ "%.1f" | format(100 * forecast.probability) }}%</p>
+              </div>
+              <meter min="0" max="1" value="{{ forecast.probability }}" aria-label="Yes probability"></meter>
+              <p class="note">{{ forecast.rationale }}</p>
+              <p class="meta">{{ forecast.method }}{% if forecast.likelihood_ratio %} · LR {{ forecast.likelihood_ratio }}{% endif %}</p>
+              {% if forecast.evidence_ids %}
+                <details><summary>Evidence identifiers</summary>
+                  <ul class="identifiers">
+                    {% for id in forecast.evidence_ids %}<li>{{ id }}</li>{% endfor %}
+                  </ul>
+                </details>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ol>
+      {% else %}
+        <p class="panel empty">No forecasts have been recorded for this event.</p>
+      {% endif %}
+    </section>
+    <aside>
+      <section class="panel details" aria-labelledby="rules-heading">
+        <h2 id="rules-heading">Resolution rules</h2>
+        <p class="note">{{ event.rules }}</p>
+        <ul class="sources">
+          {% for source in event.resolution_sources %}<li><a href="{{ source }}">{{ source }}</a></li>{% endfor %}
+        </ul>
+        {% if resolution %}
+          <h3>Final outcome</h3>
+          <p>{{ resolution.outcome | capitalize }} · {{ resolution.effective_at | date_text }}</p>
+          <p class="note">{{ resolution.rationale }}</p>
+          <a href="{{ resolution.source_url }}">Resolution source</a>
+        {% endif %}
+      </section>
+      <section class="panel details" aria-labelledby="evidence-heading">
+        <h2 id="evidence-heading">Evidence</h2>
+        {% for item in evidence | reverse %}
+          <article>
+            <h3><a href="{{ item.url }}">{{ item.title }}</a></h3>
+            <p class="date">{{ item.available_at | date_text }}</p>
+            <p class="note">{{ item.summary }}</p>
+          </article>
+        {% else %}
+          <p>No sources have been recorded yet.</p>
+        {% endfor %}
+      </section>
+    </aside>
+  </div>
+{% endblock %}

@@ -159,3 +159,28 @@ def test_concurrent_updates_get_unique_versions(client):
     with ThreadPoolExecutor(max_workers=4) as pool:
         responses = list(pool.map(lambda _: client.post(path, json=forecast_payload()), range(4)))
     assert sorted(response.json()["version"] for response in responses) == [1, 2, 3, 4]
+
+
+def test_dashboard_requires_login_and_escapes_user_data(client):
+    event = event_payload()
+    event["question"] = "Will <script>materialize</script>?"
+    assert client.post("/v1/events", json=event).status_code == 201
+    path = f"/dashboard/events/{event['slug']}"
+    assert client.get(path, follow_redirects=False).status_code == 303
+    bad_login = client.post("/dashboard/login", data={"token": "wrong"})
+    assert bad_login.status_code == 401
+    signed_in = client.post(
+        "/dashboard/login", data={"token": "test-token"}, follow_redirects=False
+    )
+    assert signed_in.status_code == 303
+    cookie = signed_in.headers["set-cookie"]
+    assert "HttpOnly" in cookie and "SameSite=strict" in cookie
+    assert "test-token" not in cookie
+    page = client.get(path)
+    assert page.status_code == 200
+    assert "&lt;script&gt;materialize&lt;/script&gt;" in page.text
+    assert page.headers["cache-control"] == "no-store"
+    assert client.get("/dashboard/static/workspace.css").is_success
+    assert client.get("/dashboard/evaluation?mode=replay").is_success
+    client.post("/dashboard/logout")
+    assert client.get(path, follow_redirects=False).status_code == 303
