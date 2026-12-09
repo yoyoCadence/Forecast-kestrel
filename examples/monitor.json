@@ -1,0 +1,7 @@
+[
+  {
+    "event": "ps-portal-taiwan-2027",
+    "feeds": ["https://blog.zh-hant.playstation.com/feed/", "https://blog.ja.playstation.com/feed/"],
+    "terms": ["PlayStation Portal", "PS Portal"]
+  }
+]

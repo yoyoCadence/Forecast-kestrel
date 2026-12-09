@@ -1,0 +1,9 @@
+{
+  "slug": "ps-portal-taiwan-2027",
+  "question": "Will Sony officially release a revised PlayStation Portal in Taiwan by the end of 2027?",
+  "deadline": "2028-01-01T00:00:00+08:00",
+  "rules": "Yes if Sony or a Sony-authorized Taiwan retail channel releases official Taiwan stock before the cutoff, with Taiwan PlayStation account support and the additional built-in storage introduced by the December 2026 Japanese and Korean revision or a successor. Announcement, pre-orders without availability, public certification, resale, and imports alone do not qualify. Use Sony Taiwan or a Sony-authorized Taiwan retailer with verified availability. No if no qualifying release occurs before the cutoff. Void if the hardware identity or local retail status cannot be determined after a documented source review.",
+  "resolution_sources": ["https://www.playstation.com/zh-hant-tw/", "https://blog.zh-hant.playstation.com/"],
+  "category": "hardware",
+  "group": "ps-portal-2026-hardware"
+}

@@ -1,16 +1,30 @@
 import os
 import secrets
 from contextlib import asynccontextmanager
-from typing import Annotated
+from datetime import UTC, datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from .ledger import Ledger, LedgerError, Saved, score
+from .evaluation import evaluate, paper_fill
+from .ledger import Ledger, LedgerError, Saved, bayes, require, score
 from .markets import Polymarket
-from .models import Event, Evidence, Forecast, MarketImport, Resolution, Slug
+from .models import (
+    BayesUpdate,
+    Event,
+    Evidence,
+    Forecast,
+    MarketImport,
+    MarketQuote,
+    MarketSettlement,
+    PaperSpec,
+    ReplayMarket,
+    Resolution,
+    Slug,
+)
 from .predictor import OpenAIPredictor
 from .runs import ForecastRuns
 
@@ -93,6 +107,12 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None):
     def scores(slug: Slug):
         return score(ledger.timeline(slug))
 
+    @app.get("/v1/markets", dependencies=secured)
+    def discover_markets(
+        query: str = Query(min_length=2, max_length=120), limit: int = Query(10, ge=1, le=30)
+    ):
+        return markets.discover(query, limit)
+
     @app.post("/v1/markets/import", dependencies=secured, status_code=201)
     def import_market(spec: MarketImport, response: Response):
         return result(ledger.create_event(markets.import_event(spec)), response)
@@ -104,5 +124,114 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None):
     @app.get("/v1/events/{slug}/runs/{run_id}", dependencies=secured)
     def read_run(slug: Slug, run_id: UUID):
         return runner.read(slug, run_id)
+
+    def market_event(slug):
+        event = ledger.timeline(slug)["event"]
+        event.pop("created_at")
+        event = Event.model_validate(event)
+        require(event.market_condition_id and event.market_yes_token, "Import a market first", 422)
+        return event
+
+    @app.post("/v1/events/{slug}/market-replay", dependencies=secured, status_code=201)
+    def replay_market(slug: Slug, spec: ReplayMarket, response: Response):
+        event = market_event(slug)
+        require(spec.as_of < min(event.deadline, datetime.now(UTC)), "Use a historical cut-off")
+        existing = next(
+            (item for item in ledger.timeline(slug)["forecasts"] if item["id"] == spec.id), None
+        )
+        if existing:
+            require(
+                existing["stage"] == "market"
+                and existing["mode"] == "replay"
+                and existing["method"] == "polymarket-v2-price-history"
+                and datetime.fromisoformat(existing["as_of"]) == spec.as_of,
+                "Forecast UUID already exists with different data",
+                409,
+            )
+            return result(Saved(existing, False), response)
+        observed, probability = markets.historical_price(event, spec.as_of)
+        return result(
+            ledger.add_forecast(
+                slug,
+                Forecast(
+                    id=spec.id,
+                    stage="market",
+                    mode="replay",
+                    as_of=spec.as_of,
+                    probability=probability,
+                    method="polymarket-v2-price-history",
+                    rationale=f"Last historical Yes price at {observed.isoformat()}.",
+                ),
+            ),
+            response,
+        )
+
+    @app.post("/v1/events/{slug}/market-settlement", dependencies=secured, status_code=201)
+    def market_settlement(slug: Slug, spec: MarketSettlement, response: Response):
+        event = market_event(slug)
+        outcome = markets.outcome(event)
+        return result(
+            ledger.resolve(
+                slug,
+                Resolution(
+                    outcome=outcome,
+                    source_url=event.market_url,
+                    effective_at=spec.effective_at,
+                    rationale=spec.rationale,
+                ),
+            ),
+            response,
+        )
+
+    @app.post("/v1/events/{slug}/bayesian-updates", dependencies=secured, status_code=201)
+    def update_probability(slug: Slug, spec: BayesUpdate, response: Response):
+        row = next(
+            (row for row in ledger.timeline(slug)["forecasts"] if row["id"] == spec.parent_id), None
+        )
+        require(row is not None, "Parent forecast not found", 404)
+        evidence = list(dict.fromkeys([*row["evidence_ids"], *(str(i) for i in spec.evidence_ids)]))
+        return result(
+            ledger.add_forecast(
+                slug,
+                Forecast(
+                    id=spec.id,
+                    as_of=spec.as_of,
+                    stage="bayesian",
+                    mode=row["mode"],
+                    probability=bayes(row["probability"], spec.likelihood_ratio),
+                    method="bayesian-odds",
+                    likelihood_ratio=spec.likelihood_ratio,
+                    rationale=spec.rationale,
+                    evidence_ids=evidence,
+                    parent_id=spec.parent_id,
+                ),
+            ),
+            response,
+        )
+
+    @app.get("/v1/evaluation", dependencies=secured)
+    def evaluation(
+        mode: Literal["live", "replay"] = "live",
+        horizon_hours: int = Query(168, ge=1, le=8760),
+        window_hours: int = Query(24, ge=1, le=168),
+    ):
+        return evaluate(ledger, mode, horizon_hours, window_hours)
+
+    @app.post("/v1/events/{slug}/runs/{run_id}/paper", dependencies=secured)
+    def simulate_fill(slug: Slug, run_id: UUID, spec: PaperSpec):
+        run = runner.read(slug, run_id)
+        require(run["execution_quote"] is not None, "No post-forecast order book available", 409)
+        review = next(row for row in run["forecast_versions"] if row["stage"] == "reviewed")
+        quote = MarketQuote.model_validate(run["execution_quote"])
+        resolution = ledger.timeline(slug)["resolution"]
+        if resolution:
+            require(
+                quote.observed_at < datetime.fromisoformat(resolution["effective_at"]),
+                "The order book was observed after this outcome became effective",
+                409,
+            )
+        return paper_fill(
+            quote, review["probability"], spec, resolution["outcome"] if resolution else None
+        )
 
     return app

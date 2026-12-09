@@ -74,3 +74,35 @@ The service signs no transactions and reads public Polymarket endpoints.
 python -m ruff check .
 KESTREL_TEST_DATABASE_URL=postgresql://localhost/kestrel_test python -m pytest -q
 ```
+
+## Evidence monitoring and evaluation
+
+Create the PS Portal question using
+`kestrel POST /v1/events --json-file examples/ps-portal.json`. Run
+`kestrel-monitor --config examples/monitor.json` for one poll, or supply
+`--interval 21600` for a poll every six hours. The config is a trusted local operator file.
+It maps event slugs to upstream RSS or Atom feeds and trigger terms. Published matches are
+captured once by normalizing the headline, and the newest capture is used to derive a retry-safe
+run ID. Check worker logs for inaccessible feeds. The capture date defaults to the dated item,
+while the database separately records when the system first observed it.
+
+- Discover open Polymarket contracts via `GET /v1/markets?query=GTA+VI`. Select the exact
+  contract and confirm the deadline before import.
+- Record a Bayesian revision via `POST /v1/events/{slug}/bayesian-updates`. Supply the previous
+  forecast ID, a new evidence ID, a justified likelihood ratio, and the information cut-off.
+  The API calculates the probability and rejects a repeated source cluster.
+- Import the resolved GTA VI base-game example via `POST /v1/markets/import` with
+  `examples/gta-historical.json`. Use `POST /v1/events/{slug}/market-replay` with an ID and a
+  pre-outcome `as_of` such as `2026-11-15T05:00:00Z` to capture a historical price. To settle,
+  use `POST /v1/events/{slug}/market-settlement` with a confirmed real-world `effective_at` and
+  rationale. The platform payout state verifies Yes or No. It can be published after the
+  real-world outcome, which is why the operator supplies the earlier effective time.
+- Compare probabilities through `GET /v1/evaluation`. Default evaluation uses live rounds in
+  the preceding 24 hours at a point seven days before the event deadline. Each stage is paired
+  with the same round's market baseline. Related contracts share one event-group weight. The
+  output includes probability buckets and observed frequencies. Historical runs use
+  `mode=replay`; only compare model versions recorded with the same historical cut-off.
+- Estimate paper fills via `POST /v1/events/{slug}/runs/{id}/paper` with `shares`, `fee_bps`,
+  and optional `min_edge`. It uses the book sampled after the review, sizes against available
+  depth, and applies the supplied fee assumption. This is a one-position simulation using
+  displayed depth. Historical prices are not order books.

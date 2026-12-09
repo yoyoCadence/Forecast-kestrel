@@ -17,7 +17,7 @@ ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
 Probability = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 PositiveRatio = Annotated[float, Field(gt=0, allow_inf_nan=False)]
-Stage = Literal["blind", "reviewed", "market", "combined"]
+Stage = Literal["blind", "reviewed", "market", "combined", "bayesian"]
 Mode = Literal["live", "legacy", "replay"]
 Outcome = Literal["yes", "no", "void"]
 
@@ -110,3 +110,28 @@ class MarketQuote(Input):
 class ModelPrediction(Input):
     probability: Probability
     rationale: Note
+
+
+class ReplayMarket(Input):
+    id: UUID
+    as_of: AwareDatetime
+
+
+class MarketSettlement(Input):
+    effective_at: AwareDatetime
+    rationale: Note
+
+
+class BayesUpdate(Input):
+    id: UUID
+    parent_id: UUID
+    as_of: AwareDatetime
+    likelihood_ratio: PositiveRatio
+    evidence_ids: list[UUID] = Field(min_length=1, max_length=100)
+    rationale: Note
+
+
+class PaperSpec(Input):
+    shares: Annotated[float, Field(gt=0, le=100000)]
+    fee_bps: Annotated[float, Field(ge=0, le=10000)]
+    min_edge: Probability = 0.03
