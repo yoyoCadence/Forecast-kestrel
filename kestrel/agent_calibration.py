@@ -1,7 +1,7 @@
 """Portable adapter for the authenticated SQL connector; no model API or network calls."""
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID, uuid5
 
 from .calibration import VERSION, Observation, calibrate
@@ -11,13 +11,13 @@ def build_report(packet):
     dates = {"as_of", "forecast_recorded", "resolved_at", "resolution_recorded"}
     rows = [
         Observation(**{
-            key: datetime.fromisoformat(value).astimezone(timezone.utc) if key in dates else value
+            key: datetime.fromisoformat(value).astimezone(UTC) if key in dates else value
             for key, value in item.items()
         }) for item in packet["observations"]
     ]
     report = calibrate(
         packet["probability"], rows,
-        cutoff=datetime.fromisoformat(packet["cutoff"]).astimezone(timezone.utc),
+        cutoff=datetime.fromisoformat(packet["cutoff"]).astimezone(UTC),
         exclude_group=packet["exclude_group"],
     )
     report.update(

@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from psycopg.errors import InvalidParameterValue
 from psycopg.types.json import Jsonb
 
 from kestrel.agent_calibration import build_report
@@ -57,7 +58,7 @@ def test_private_sql_connector_round():
         seal = "SELECT kestrel_agent.seal_forecast(%s,%s) AS result"
         first = one(seal, (slug, Jsonb(blind)))
         assert first == one(seal, (slug, Jsonb(blind)))
-        with pytest.raises(Exception), conn.transaction():
+        with pytest.raises(InvalidParameterValue), conn.transaction():
             one(seal, (slug, Jsonb({**blind, "probability": .9})))
         review = {**blind, "id": review_id, "stage": "reviewed", "parent_id": blind_id}
         assert one(seal, (slug, Jsonb(review)))["version"] == 2
@@ -69,16 +70,16 @@ def test_private_sql_connector_round():
         audit = one(record, args)
         assert audit["report"]["approved"] is False
         assert one(record, args) == audit
-        with pytest.raises(Exception), conn.transaction():
+        with pytest.raises(InvalidParameterValue), conn.transaction():
             one(record, (slug, review_id, "invalid", *args[3:]))
         resolution = {
             "outcome": "no", "source_url": "https://example.test/",
             "effective_at": datetime.now(UTC).isoformat(), "rationale": "Fixture",
         }
         settle = "SELECT kestrel_agent.settle_event(%s,%s) AS result"
-        with pytest.raises(Exception), conn.transaction():
+        with pytest.raises(InvalidParameterValue), conn.transaction():
             one(settle, (slug, Jsonb(resolution)))
         one(settle, (slug, Jsonb({**resolution, "outcome": "yes"})))
-        with pytest.raises(Exception), conn.transaction():
+        with pytest.raises(InvalidParameterValue), conn.transaction():
             one(seal, (slug, Jsonb({**blind, "id": str(uuid4()), "run_id": str(uuid4())})))
         # The test uses the CI database; the production smoke test rolls back.
