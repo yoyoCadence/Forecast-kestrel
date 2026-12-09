@@ -65,3 +65,31 @@ def test_optional_math_tools():
     assert horizon_bucket(168) == 168
     with pytest.raises(ValueError):
         scenario_probability([(.5, .5)])
+
+
+def test_policy_evaluation_without_a_market_and_no_selection_bias():
+    from kestrel.evaluation import evaluate_learning
+
+    deadline = START + timedelta(days=10)
+    as_of = deadline - timedelta(days=2, hours=1)
+    rows = []
+    for i, outcome in enumerate(("no", "yes")):
+        event = {"deadline": deadline.isoformat(), "group": str(i), "category": "hardware"}
+        resolution = {"outcome": outcome, "effective_at": deadline.isoformat()}
+        raw = {
+            "id": f"raw-{i}", "stage": "reviewed", "method": "fixture-v2",
+            "as_of": as_of.isoformat(), "probability": 0.9,
+        }
+        rows.append({"slug": str(i), "event": event, "resolution": resolution,
+                     "forecast": raw, "recorded_at": as_of, "version": 1})
+        if i == 0:
+            child = {**raw, "id": "child", "stage": "calibrated",
+                     "parent_id": "raw-0", "probability": 0.6}
+            rows.append({**rows[-1], "forecast": child, "version": 2})
+    result = next(r for r in evaluate_learning(rows, "live", 48, 24) if r["slice"] == "all")
+    assert result["groups"] == 2
+    assert result["adjusted_groups"] == 1
+    assert result["raw_brier"] == pytest.approx(.41)
+    assert result["policy_brier"] == pytest.approx(.185)
+    assert result["brier_gain"] == pytest.approx(.225)
+    assert evaluate_learning(rows, "replay", 48, 24) == []

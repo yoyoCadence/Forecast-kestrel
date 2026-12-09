@@ -91,6 +91,7 @@ def evaluate(ledger, mode, horizon_hours, window_hours):
         "horizon_hours": horizon_hours,
         "window_hours": window_hours,
         "comparisons": results,
+        "learning": evaluate_learning(rows, mode, horizon_hours, window_hours),
         "calibration": [
             {
                 "stage": stage,
@@ -153,3 +154,65 @@ def paper_fill(quote: MarketQuote, probability: float, spec: PaperSpec, outcome=
             )
     fill = max(choices, key=lambda item: item["expected_pnl"], default=None)
     return {"quote_at": quote.observed_at, "fee_bps": spec.fee_bps, "fill": fill}
+
+
+def evaluate_learning(rows, mode, horizon_hours, window_hours):
+    """Score custom and market events, and the actual deployed calibration policy.
+
+    For each event/method, choose the latest eligible raw forecast, pair only its
+    own calibrated child, and give each event group equal weight. A missing child
+    leaves the raw probability unchanged, so the policy is scored on all events,
+    not just selected cases where the gate activated.
+    """
+    raw = {}
+    children = {}
+    if mode != "live":
+        return []
+    for row in rows:
+        forecast = row["forecast"]
+        as_of = datetime.fromisoformat(forecast["as_of"])
+        cutoff = datetime.fromisoformat(row["event"]["deadline"]) - timedelta(hours=horizon_hours)
+        effective_at = datetime.fromisoformat(row["resolution"]["effective_at"])
+        if not cutoff - timedelta(hours=window_hours) <= as_of <= cutoff < effective_at:
+            continue
+        if not as_of <= row["recorded_at"] <= cutoff:
+            continue
+        if forecast["stage"] == "reviewed":
+            key = (row["slug"], forecast["method"])
+            current = raw.get(key)
+            if current is None or (as_of, row["version"]) > (
+                datetime.fromisoformat(current["forecast"]["as_of"]), current["version"]
+            ):
+                raw[key] = row
+        elif forecast["stage"] == "calibrated" and forecast.get("parent_id"):
+            children[(row["slug"], forecast["parent_id"])] = row
+    slices = defaultdict(lambda: defaultdict(list))
+    for (slug, method), row in raw.items():
+        forecast = row["forecast"]
+        group = row["event"]["group"]
+        target = int(row["resolution"]["outcome"] == "yes")
+        probability = forecast["probability"]
+        child = children.get((slug, forecast["id"]))
+        adjusted = child["forecast"]["probability"] if child else probability
+        entry = ((probability - target) ** 2, (adjusted - target) ** 2, bool(child))
+        for scope in ("all", f"category:{row['event']['category']}"):
+            slices[method, scope][group].append(entry)
+    result = []
+    for (method, scope), groups in sorted(slices.items()):
+        raw_brier = fmean(fmean(r[0] for r in values) for values in groups.values())
+        policy_brier = fmean(fmean(r[1] for r in values) for values in groups.values())
+        adjusted = [[r for r in values if r[2]] for values in groups.values()]
+        adjusted = [values for values in adjusted if values]
+        result.append({
+            "method": method, "slice": scope, "groups": len(groups),
+            "events": sum(map(len, groups.values())),
+            "adjusted_groups": len(adjusted),
+            "adjusted_events": sum(map(len, adjusted)),
+            "raw_brier": raw_brier, "policy_brier": policy_brier,
+            "brier_gain": raw_brier - policy_brier,
+            "adjusted_only_gain": (
+                fmean(fmean(r[0] - r[1] for r in values) for values in adjusted)
+                if adjusted else None
+            ),
+        })
+    return result

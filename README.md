@@ -156,3 +156,10 @@ with probability, cutoff (aware ISO-8601), exclude_group, and observations (the 
 Observation in calibration.py). Supply only a prefiltered comparable cohort from a trusted
 ledger export; the offline module cannot verify provenance by itself. Synthetic examples
 are tests, not model-training data. No calibrated result is claimed without actual data.
+
+The revised adaptive prompt uses forecast-v2, so its automatic forecasts are not pooled
+with forecast-v1 for calibration. Completed old runs remain readable; unfinished v1 runs
+must be restarted with a new run identifier (their existing records are preserved).
+The evaluation response includes a learning section and the dashboard includes a policy
+comparison for live reviewed forecasts with or without market data. Missing calibrated
+children use the raw forecast, and only matching parent-child pairs are compared.

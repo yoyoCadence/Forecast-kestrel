@@ -105,6 +105,7 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
 
     @app.post("/v1/events/{slug}/forecasts", dependencies=secured, status_code=201)
     def add_forecast(slug: Slug, forecast: Forecast, response: Response):
+        require(forecast.stage != "calibrated", "Use the validated calibration endpoint")
         return result(ledger.add_forecast(slug, forecast), response)
 
     @app.put("/v1/events/{slug}/resolution", dependencies=secured, status_code=201)
@@ -232,8 +233,8 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
     @app.get("/v1/evaluation", dependencies=secured)
     def evaluation(
         mode: Literal["live", "replay"] = "live",
-        horizon_hours: int = Query(168, ge=1, le=8760),
-        window_hours: int = Query(24, ge=1, le=168),
+        horizon_hours: int = Query(168, ge=1, le=175200),
+        window_hours: int = Query(24, ge=1, le=8760),
     ):
         return evaluate(ledger, mode, horizon_hours, window_hours)
 

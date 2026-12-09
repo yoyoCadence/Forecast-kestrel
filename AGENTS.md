@@ -35,7 +35,7 @@ Run `python -m ruff check .` and the PostgreSQL integration tests before publish
 ## ChatGPT Agent mode (repository-only, no paid API)
 
 When the user supplies a natural-language forecast question in ChatGPT and asks to use this
-repository, the agent may execute forecast-v1 in the conversation using its own available
+repository, the agent may execute forecast-v2 in the conversation using its own available
 research tools. This mode requires neither an OpenAI API key nor a running Kestrel server.
 
 - Read this protocol and the stage instructions in `kestrel/predictor.py`. Resolve ambiguity

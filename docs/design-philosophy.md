@@ -64,8 +64,8 @@ Python environment with an operator-supplied snapshot; this is not a database wr
 - P0: compare native model, fixed protocol, adaptive protocol, and empirically
   corrected protocol with matched events, information cutoff, resources and scoring
   horizon; use independent sessions and prospectively sealed predictions.
-- P1: deploy and validate the private persistence path; build a non-market evaluation
-  dashboard, paired calibrated-vs-raw summaries, model-version cohorts, and automated
+- P1: deploy and validate the private persistence path; extend the initial non-market evaluation
+  dashboard and paired calibrated-vs-raw summaries, and build automated
   resolution verification. Include Log Loss, Brier, calibration, costs and uncertainty.
 - P1: test more expressive calibration (logistic/isotonic), learned blend weights,
   and other methods only with nested or fresh time-separated evaluation. Maintain
@@ -73,5 +73,9 @@ Python environment with an operator-supplied snapshot; this is not a database wr
 - P2: method selection from measured out-of-sample results; retire losing variants and
   revalidate on new foundation models. No automatic trading or unverified performance
   claims.
+
+The initial prospective policy comparison scores all eligible raw reviewed forecasts, including
+unadjusted cases and custom questions with no market quote. Method/version and category
+cohorts are reported separately. The forecast-v2 prompt does not pool with v1.
 
 This is the initial feedback loop, not proof of forecasting superiority.
