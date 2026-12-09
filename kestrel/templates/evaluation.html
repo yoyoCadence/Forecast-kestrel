@@ -10,10 +10,10 @@
       </select>
     </label>
     <label>Hours before deadline
-      <input name="horizon_hours" type="number" min="1" max="8760" value="{{ horizon_hours }}" required>
+      <input name="horizon_hours" type="number" min="1" max="175200" value="{{ horizon_hours }}" required>
     </label>
     <label>Lookback hours
-      <input name="window_hours" type="number" min="1" max="168" value="{{ window_hours }}" required>
+      <input name="window_hours" type="number" min="1" max="8760" value="{{ window_hours }}" required>
     </label>
     <button type="submit" class="primary">Apply</button>
   </form>
@@ -61,6 +61,30 @@
       {% endfor %}
     {% else %}
       <p class="panel empty">No settled events have a paired model and market forecast in this window.</p>
+    {% endif %}
+  </section>
+  <section aria-labelledby="learning">
+    <h2 id="learning">Live learning: raw vs calibrated policy</h2>
+    {% if learning %}
+      <div class="panel table-box" tabindex="0" role="region" aria-label="Learning policy evaluation">
+        <table>
+          <thead><tr><th>Method</th><th>Scope</th><th>Groups</th><th>Adjusted groups</th><th>Raw loss</th><th>Policy loss</th><th>Gain</th></tr></thead>
+          <tbody>
+            {% for row in learning %}
+              <tr>
+                <th scope="row">{{ row.method }}</th><td>{{ row.slice }}</td>
+                <td>{{ row.groups }}</td><td>{{ row.adjusted_groups }}</td>
+                <td>{{ "%.4f" | format(row.raw_brier) }}</td>
+                <td>{{ "%.4f" | format(row.policy_brier) }}</td>
+                <td>{{ "%+.4f" | format(row.brier_gain) }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="date">All eligible live events, including those without market prices. Unadjusted forecasts retain their raw probability.</p>
+    {% else %}
+      <p class="panel empty">No eligible settled live forecasts in this window.</p>
     {% endif %}
   </section>
 {% endblock %}

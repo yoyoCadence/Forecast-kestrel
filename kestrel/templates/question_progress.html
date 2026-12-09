@@ -13,8 +13,18 @@
 </div>
 {% if job.status == "completed" %}
   <section class="panel question-result">
-    <h2>Reviewed probability</h2>
+    {% set report = job.forecast.calibration | default(none) %}
+    <h2>{{ "Calibrated probability" if report and report.approved else "Reviewed probability" }}</h2>
     <p class="probability">{{ "%.1f" | format(100 * job.forecast.probability) }}%</p>
+    {% if report %}
+      {% if report.approved %}
+        <p class="note">Raw reviewed: {{ "%.1f" | format(100 * report.raw_probability) }}%.
+          Validated holdout Brier gain: {{ "%.4f" | format(report.brier_gain) }}.</p>
+      {% else %}
+        <p class="note">No calibration applied: {{ report.reason | replace("_", " ") }}.</p>
+      {% endif %}
+      <p class="date">{{ report.training_groups }} training groups · {{ report.validation_groups }} validation groups</p>
+    {% endif %}
     {% set forecast = job.forecast.forecast_versions | selectattr("stage", "equalto", "reviewed") | first %}
     <p class="note">{{ forecast.rationale }}</p>
     <a href="/dashboard/events/{{ job.forecast.event_slug }}">View forecast versions and resolution rules</a>

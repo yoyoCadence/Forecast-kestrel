@@ -7,16 +7,17 @@ from .ledger import LedgerError
 from .models import ModelPrediction
 from .responses import input_messages, request_response, response_text, structured_format
 
-PROTOCOL = "forecast-v1"
+PROTOCOL = "forecast-v2"
 
 INSTRUCTIONS = {
     "blind": (
-        "Give a probability for the exact binary event using an outside-view base rate and "
-        "competing hypotheses. Identify the strongest contradictory signal and material gaps. "
+        "Give a probability for the exact binary event using methods suited to the event and data. "
+        "Use an outside-view base rate and competing hypotheses when informative. "
+        "Explain the method choice, strongest contradictory signal and material gaps. "
         "Reference only supplied evidence IDs and distinguish assumptions from evidence."
     ),
     "reviewed": (
-        "Audit the draft as an adversarial reviewer. Challenge the reference class, timeline, "
+        "Audit the draft as an adversarial reviewer. Challenge the chosen method and any reference class, timeline, "
         "resolution rule, source dependence and confirmation bias. Consider the strongest case "
         "for both outcomes, then provide your own revised probability and rationale."
     ),

@@ -152,6 +152,8 @@ def test_market_forecast_resume_and_hide_quote():
             assert result.status_code == 200, result.text
             data = result.json()
             assert data["market_status"] == "captured"
+            assert data["calibration"]["approved"] is False
+            assert data["calibration"]["probability"] == 0.5
             assert [row["stage"] for row in data["forecast_versions"]] == [
                 "blind",
                 "reviewed",

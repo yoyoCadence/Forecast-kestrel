@@ -4,6 +4,7 @@ from uuid import UUID, uuid5
 
 from psycopg.types.json import Jsonb
 
+from .learning import calibrate_review
 from .ledger import LedgerError, require
 from .models import Event, Forecast, MarketQuote
 from .predictor import PROTOCOL
@@ -40,6 +41,7 @@ class ForecastRuns:
             "forecast_versions": forecasts,
             "market_status": run["payload"]["market_status"] if run["completed_at"] else "pending",
             "market_quote": run["payload"]["quote"] if run["completed_at"] else None,
+            "calibration": run["payload"].get("calibration") if run["completed_at"] else None,
             "execution_quote": run["payload"].get("execution_quote")
             if run["completed_at"]
             else None,
@@ -155,6 +157,8 @@ class ForecastRuns:
                 if execution_quote and execution_quote.observed_at < event.deadline:
                     metadata["execution_quote"] = execution_quote.model_dump(mode="json")
 
+        calibration = calibrate_review(self.ledger, event, reviewed)
+        metadata["calibration"] = calibration["report"]
         with self.ledger.connect() as conn:
             conn.execute(
                 """UPDATE forecast_runs SET payload = %s, completed_at = clock_timestamp()

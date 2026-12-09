@@ -17,7 +17,7 @@ ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
 Probability = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 PositiveRatio = Annotated[float, Field(gt=0, allow_inf_nan=False)]
-Stage = Literal["blind", "reviewed", "market", "combined", "bayesian"]
+Stage = Literal["blind", "reviewed", "market", "combined", "bayesian", "calibrated"]
 Mode = Literal["live", "legacy", "replay"]
 Outcome = Literal["yes", "no", "void"]
 

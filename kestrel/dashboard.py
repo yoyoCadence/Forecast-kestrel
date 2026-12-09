@@ -218,8 +218,8 @@ def mount_dashboard(app: FastAPI, ledger, token, questions):
     def evaluation_view(
         request: Request,
         mode: Literal["live", "replay"] = "live",
-        horizon_hours: int = Query(168, ge=1, le=8760),
-        window_hours: int = Query(24, ge=1, le=168),
+        horizon_hours: int = Query(168, ge=1, le=175200),
+        window_hours: int = Query(24, ge=1, le=8760),
     ):
         if not logged_in(request):
             return redirect_login()

@@ -9,6 +9,9 @@ For a standalone plain-language question, use `PUT /v1/questions/{uuid}` with
 `GET /v1/questions/{uuid}` for longer requests. Read the returned event, source links and
 deadline basis before quoting `forecast.probability`. Preserve the job UUID on a retry.
 
+Choose methods adaptively; the listed methods are optional tools, not a mandatory checklist.
+See [design philosophy](docs/design-philosophy.md) for the scientific guardrails and empirical learning policy.
+
 1. Convert the prompt into a binary event with an explicit deadline, time zone, evidence source,
    and criteria for Yes, No, and void. Use the same event group for related expiry contracts.
 2. Register dated evidence. Group syndicated and derivative coverage under the originating
@@ -32,7 +35,7 @@ Run `python -m ruff check .` and the PostgreSQL integration tests before publish
 ## ChatGPT Agent mode (repository-only, no paid API)
 
 When the user supplies a natural-language forecast question in ChatGPT and asks to use this
-repository, the agent may execute forecast-v1 in the conversation using its own available
+repository, the agent may execute forecast-v2 in the conversation using its own available
 research tools. This mode requires neither an OpenAI API key nor a running Kestrel server.
 
 - Read this protocol and the stage instructions in `kestrel/predictor.py`. Resolve ambiguity
@@ -56,3 +59,20 @@ research tools. This mode requires neither an OpenAI API key nor a running Kestr
   or an independent reviewer that did not occur. Do not commit private questions, evidence,
   credentials, or user records to this public repository. This mode does not trade or sign
   transactions.
+
+## Empirical feedback and portable execution
+
+- Select methods according to evidence and problem type; direct evidence can be enough.
+- Identify the actual model/version and method for each reviewed forecast, not just a brand.
+- When a private authenticated service is configured, POST the raw reviewed forecast first,
+  then POST /v1/events/{slug}/forecasts/{forecast_id}/calibration. Report the raw and approved
+  calibrated values separately. Never invent historical observations or force a correction.
+- Without the service, the standard-library kestrel/calibration.py and kestrel/math_tools.py
+  can run locally in Python. Use an authentic point-in-time cohort of the exact method,
+  category, and horizon; if no such cohort is available, leave the raw probability unchanged.
+- Log calibration eligibility and report why no correction was applied. Revalidate whenever
+  the model or protocol changes. No claim of improved accuracy without prospective evidence.
+
+For timing distributions, keep the raw coherent distribution unless a jointly validated
+calibration can preserve monotonic cumulative probabilities. Do not splice independent
+binary corrections into a distribution without checking coherence.
