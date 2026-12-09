@@ -2,18 +2,22 @@ import hashlib
 import hmac
 import secrets
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from importlib.resources import files
 from typing import Literal
 from urllib.parse import parse_qs
+from uuid import UUID, uuid4
 
-from fastapi import FastAPI, Query, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from .evaluation import evaluate
 from .models import Slug
+from .research import QuestionRequest
 
 COOKIE = "kestrel_session"
 SESSION_AGE = 12 * 60 * 60
@@ -65,7 +69,19 @@ def document(template, status=200, **values):
     )
 
 
-def mount_dashboard(app: FastAPI, ledger, token):
+async def read_form(request, limit):
+    parts = bytearray()
+    async for part in request.stream():
+        if len(parts) + len(part) > limit:
+            raise HTTPException(413, "Form input is too long")
+        parts.extend(part)
+    try:
+        return {key: values[0] for key, values in parse_qs(parts.decode()).items()}
+    except ValueError as error:
+        raise HTTPException(400, "Invalid form input") from error
+
+
+def mount_dashboard(app: FastAPI, ledger, token, questions):
     app.mount(
         "/dashboard/static",
         StaticFiles(directory=str(files("kestrel").joinpath("static"))),
@@ -90,15 +106,11 @@ def mount_dashboard(app: FastAPI, ledger, token):
 
     @app.post("/dashboard/login", include_in_schema=False)
     async def login(request: Request):
-        parts = bytearray()
-        async for part in request.stream():
-            if len(parts) + len(part) > 4096:
-                return document("login.html", 413, error="Token input is too long.")
-            parts.extend(part)
         try:
-            provided = parse_qs(parts.decode()).get("token", [""])[0]
-        except ValueError:
-            return document("login.html", 400, error="Invalid form input.")
+            form = await read_form(request, 4096)
+        except HTTPException as error:
+            return document("login.html", error.status_code, error=error.detail)
+        provided = form.get("token", "")
         if not hmac.compare_digest(provided.encode(), token.encode()):
             return document("login.html", 401, error="The token did not match.")
         response = RedirectResponse("/dashboard", status_code=303)
@@ -127,6 +139,73 @@ def mount_dashboard(app: FastAPI, ledger, token):
         return document(
             "events.html", rows=rows[:30], page=page, has_next=len(rows) > 30, active="events"
         )
+
+    def form_token(request):
+        return signature("question-form:" + request.cookies.get(COOKIE, ""), token)
+
+    async def question_form(request):
+        form = await read_form(request, 8192)
+        if not hmac.compare_digest(form_token(request).encode(), form.get("csrf", "").encode()):
+            raise HTTPException(403, "Question form expired. Reload it and try again.")
+        return form
+
+    @app.get("/dashboard/questions/new", include_in_schema=False)
+    def new_question(request: Request):
+        if not logged_in(request):
+            return redirect_login()
+        return document(
+            "question_form.html", active="events", csrf=form_token(request), job_id=uuid4()
+        )
+
+    @app.post("/dashboard/questions", include_in_schema=False)
+    async def submit_question(request: Request, background: BackgroundTasks):
+        if not logged_in(request):
+            return redirect_login()
+        form = await question_form(request)
+        try:
+            job_id = UUID(form.get("job_id", ""))
+            spec = QuestionRequest(question=form.get("question", ""))
+        except (ValidationError, ValueError):
+            return document(
+                "question_form.html",
+                422,
+                active="events",
+                csrf=form_token(request),
+                job_id=uuid4(),
+                question=form.get("question", ""),
+                error="Enter a question between 1 and 600 characters.",
+            )
+        await run_in_threadpool(questions.register, job_id, spec)
+        background.add_task(questions.background, job_id)
+        return RedirectResponse(f"/dashboard/questions/{job_id}", status_code=303)
+
+    @app.get("/dashboard/questions/{job_id}", include_in_schema=False)
+    def question_progress(request: Request, job_id: UUID):
+        if not logged_in(request):
+            return redirect_login()
+        job = questions.read(job_id)
+        newest_attempt = job["last_attempt_at"] or job["created_at"]
+        retry = job["status"] == "retryable_error" or (
+            not job["finished_at"] and datetime.now(UTC) - newest_attempt >= timedelta(minutes=6)
+        )
+        return document(
+            "question_progress.html",
+            active="events",
+            csrf=form_token(request),
+            refresh=not job["finished_at"] and not retry,
+            retry=retry,
+            job=job,
+        )
+
+    @app.post("/dashboard/questions/{job_id}/resume", include_in_schema=False)
+    async def resume_question(request: Request, job_id: UUID, background: BackgroundTasks):
+        if not logged_in(request):
+            return redirect_login()
+        await question_form(request)
+        job = await run_in_threadpool(questions.read, job_id)
+        if not job["finished_at"]:
+            background.add_task(questions.background, job_id)
+        return RedirectResponse(f"/dashboard/questions/{job_id}", status_code=303)
 
     @app.get("/dashboard/events/{slug}", include_in_schema=False)
     def event_view(request: Request, slug: Slug):

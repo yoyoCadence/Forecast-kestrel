@@ -5,6 +5,7 @@ services:
       KESTREL_DATABASE_URL: postgresql://kestrel:kestrel-local@db:5432/kestrel
       KESTREL_API_TOKEN: ${KESTREL_API_TOKEN:?Set KESTREL_API_TOKEN}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      KESTREL_RESEARCH_MODEL: ${KESTREL_RESEARCH_MODEL:-gpt-5-mini}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
