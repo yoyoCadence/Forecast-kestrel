@@ -16,7 +16,9 @@ export KESTREL_API_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsa
 uvicorn kestrel.api:create_app --factory
 ```
 
-The app applies its migrations on startup. Open `http://127.0.0.1:8000/docs` or use
+The app applies its migrations on startup. Open `http://127.0.0.1:8000/` and sign in with
+`KESTREL_API_TOKEN` to see events, evidence, forecast revisions and evaluation. Visit
+`http://127.0.0.1:8000/docs` for the API reference, or use
 `kestrel GET /v1/events`. Set `KESTREL_API_URL` to use the CLI with a remote HTTPS service.
 All event data is behind bearer authorization.
 
@@ -67,6 +69,12 @@ A source summary containing an embedded market quote can contaminate an otherwis
 Use primary-source evidence, record times as observed, and keep market-derived evidence out of the
 input packet. OpenAI processes the event question, rules and selected evidence text when enabled.
 The service signs no transactions and reads public Polymarket endpoints.
+
+## Run with Compose
+
+Define `KESTREL_API_TOKEN` and, for automated forecasting, `OPENAI_API_KEY` in your shell
+or a local `.env`. Start the app and database with `docker compose up --build`. The default
+binding is local to your machine. Serve the app behind HTTPS if you make it remotely accessible.
 
 ## Test
 

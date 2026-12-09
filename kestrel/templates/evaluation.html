@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Evaluation · Forecast Kestrel{% endblock %}
+{% block content %}
+  <div class="intro"><h1>Evaluation</h1></div>
+  <form class="filters panel" method="get">
+    <label>Cohort
+      <select name="mode">
+        <option value="live" {% if mode == 'live' %}selected{% endif %}>Live forecasts</option>
+        <option value="replay" {% if mode == 'replay' %}selected{% endif %}>Historical replay</option>
+      </select>
+    </label>
+    <label>Hours before deadline
+      <input name="horizon_hours" type="number" min="1" max="8760" value="{{ horizon_hours }}" required>
+    </label>
+    <label>Lookback hours
+      <input name="window_hours" type="number" min="1" max="168" value="{{ window_hours }}" required>
+    </label>
+    <button type="submit" class="primary">Apply</button>
+  </form>
+  <section aria-labelledby="loss">
+    <h2 id="loss">Brier comparison</h2>
+    {% if comparisons | selectattr("groups") | list %}
+      <div class="panel table-box" tabindex="0" role="region" aria-label="Brier comparison results">
+        <table>
+          <thead><tr><th>Forecast</th><th>Scope</th><th>Event groups</th><th>Market loss</th><th>Model loss</th><th>Gain</th></tr></thead>
+          <tbody>
+            {% for row in comparisons if row.groups %}
+              <tr>
+                <th scope="row">{{ row.stage | capitalize }}</th>
+                <td>{{ row.slice | replace('category:', '') | capitalize }}</td>
+                <td>{{ row.groups }}</td>
+                <td>{{ "%.4f" | format(row.market_brier) }}</td>
+                <td>{{ "%.4f" | format(row.model_brier) }}</td>
+                <td class="gain" data-positive="{{ row.brier_gain > 0 }}">{{ "%+.4f" | format(row.brier_gain) }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="date">Lower loss is better. Positive gains indicate improvement over the paired market baseline.</p>
+      <h2>Calibration</h2>
+      {% for row in calibration if row.bins %}
+        <details class="panel bin">
+          <summary>{{ row.stage | capitalize }} · {{ row.forecaster }}</summary>
+          <div class="table-box" tabindex="0" role="region" aria-label="Calibration outcomes">
+            <table>
+              <thead><tr><th>Bucket</th><th>Event groups</th><th>Mean probability</th><th>Observed frequency</th></tr></thead>
+              <tbody>
+              {% for bin in row.bins %}
+                <tr>
+                  <th scope="row">{{ (100 * bin.range_low) | int }}–{{ (100 * bin.range_high) | int }}%</th>
+                  <td>{{ bin.groups }}</td>
+                  <td>{{ "%.1f" | format(100 * bin.mean_probability) }}%</td>
+                  <td>{{ "%.1f" | format(100 * bin.observed_frequency) }}%</td>
+                </tr>
+              {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      {% endfor %}
+    {% else %}
+      <p class="panel empty">No settled events have a paired model and market forecast in this window.</p>
+    {% endif %}
+  </section>
+{% endblock %}

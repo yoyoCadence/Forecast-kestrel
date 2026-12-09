@@ -9,6 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from .dashboard import mount_dashboard
 from .evaluation import evaluate, paper_fill
 from .ledger import Ledger, LedgerError, Saved, bayes, require, score
 from .markets import Polymarket
@@ -234,4 +235,5 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None):
             quote, review["probability"], spec, resolution["outcome"] if resolution else None
         )
 
+    mount_dashboard(app, ledger, token)
     return app

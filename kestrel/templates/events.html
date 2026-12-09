@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Events · Forecast Kestrel{% endblock %}
+{% block content %}
+  <div class="intro">
+    <h1>Events</h1>
+    <a class="quiet" href="/docs">API reference</a>
+  </div>
+  {% if rows %}
+    <ul class="events">
+      {% for event in rows %}
+        <li class="panel event">
+          <div>
+            <p class="meta">{{ event.category | replace('-', ' ') }}</p>
+            <h2><a href="/dashboard/events/{{ event.slug }}">{{ event.question }}</a></h2>
+            <p class="date">{{ event.deadline | date_text }}</p>
+          </div>
+          <span class="state" data-state="{{ event.outcome or 'open' }}">{{ event.outcome or "open" }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+    {% if page > 1 or has_next %}
+      <nav class="pages" aria-label="Event pages">
+        {% if page > 1 %}<a href="/dashboard?page={{ page - 1 }}">Previous</a>{% endif %}
+        <span>Page {{ page }}</span>
+        {% if has_next %}<a href="/dashboard?page={{ page + 1 }}">Next</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <p class="panel empty">Create a custom event or import a market with the API to begin.</p>
+  {% endif %}
+{% endblock %}

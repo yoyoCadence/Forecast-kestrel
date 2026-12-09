@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>{% block title %}Forecast Kestrel{% endblock %}</title>
+    <link rel="stylesheet" href="/dashboard/static/workspace.css">
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="frame top-content">
+        <a class="brand" href="/dashboard">Forecast <strong>Kestrel</strong></a>
+        {% if active %}
+          <nav aria-label="Workspace">
+            <a href="/dashboard" {% if active == "events" %}aria-current="page"{% endif %}>Events</a>
+            <a href="/dashboard/evaluation" {% if active == "evaluation" %}aria-current="page"{% endif %}>Evaluation</a>
+          </nav>
+          <form method="post" action="/dashboard/logout">
+            <button class="quiet" type="submit">Sign out</button>
+          </form>
+        {% endif %}
+      </div>
+    </header>
+    <main id="main" class="frame" tabindex="-1">{% block content %}{% endblock %}</main>
+  </body>
+</html>
