@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -27,10 +27,12 @@ from .models import (
     Slug,
 )
 from .predictor import OpenAIPredictor
+from .questions import QuestionResearch
+from .research import OpenAIResearcher, QuestionRequest
 from .runs import ForecastRuns
 
 
-def create_app(dsn=None, token=None, *, market_client=None, predictor=None):
+def create_app(dsn=None, token=None, *, market_client=None, predictor=None, researcher=None):
     dsn = dsn or os.environ.get("KESTREL_DATABASE_URL")
     token = token or os.environ.get("KESTREL_API_TOKEN")
     if not dsn or not token:
@@ -39,6 +41,8 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None):
     markets = market_client or Polymarket()
     model = predictor or OpenAIPredictor()
     runner = ForecastRuns(ledger, model, markets)
+    research_client = researcher or OpenAIResearcher(getattr(model, "http", None))
+    questions = QuestionResearch(ledger, research_client, runner)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -50,6 +54,8 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None):
         finally:
             if market_client is None:
                 await run_in_threadpool(markets.http.close)
+            if researcher is None and getattr(model, "http", None) is None:
+                await run_in_threadpool(research_client.http.close)
             if predictor is None:
                 await run_in_threadpool(model.http.close)
 
@@ -235,5 +241,28 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None):
             quote, review["probability"], spec, resolution["outcome"] if resolution else None
         )
 
-    mount_dashboard(app, ledger, token)
+    @app.put(
+        "/v1/questions/{job_id}", dependencies=secured, responses={202: {"description": "Queued"}}
+    )
+    def research_question(
+        job_id: UUID,
+        question: QuestionRequest,
+        background: BackgroundTasks,
+        response: Response,
+        wait: bool = True,
+    ):
+        questions.register(job_id, question)
+        if wait:
+            return questions.execute(job_id)
+        job = questions.read(job_id)
+        if not job["finished_at"]:
+            response.status_code = 202
+            background.add_task(questions.background, job_id)
+        return job
+
+    @app.get("/v1/questions/{job_id}", dependencies=secured)
+    def read_question(job_id: UUID):
+        return questions.read(job_id)
+
+    mount_dashboard(app, ledger, token, questions)
     return app

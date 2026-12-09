@@ -114,3 +114,26 @@ while the database separately records when the system first observed it.
   and optional `min_edge`. It uses the book sampled after the review, sizes against available
   depth, and applies the supplied fee assumption. This is a one-position simulation using
   displayed depth. Historical prices are not order books.
+
+## Start with a plain-language question
+
+Configure `OPENAI_API_KEY` on the server, then select **Events → New forecast** in the dashboard.
+Enter a question such as `新版 PS Portal 會不會在台灣上市？`. The result shows the binary event,
+the proposed deadline and decision rules, linked evidence, and the reviewed Yes probability.
+Without a time horizon, the default is 90 days in the requested timezone (Asia/Taipei by default).
+The original question, evidence and forecast revisions stay in the workspace. A material
+ambiguity, a reported outcome, an expired deadline, or a search without traceable evidence
+produces a status and explanation in place of a probability.
+
+Clients can call `PUT /v1/questions/{uuid}` with a JSON body containing `question` and optional
+`timezone` or ISO-8601 `deadline`. Use `?wait=false` to queue the same work in the running web
+process and poll `GET /v1/questions/{uuid}`. Retry with the same UUID and payload to resume a
+saved checkpoint. The dashboard also exposes a resume action for an interrupted request.
+Run the server with `KESTREL_RESEARCH_MODEL` to choose a web-search-capable OpenAI model
+(default `gpt-5-mini`).
+
+The research pass uses OpenAI Responses web search. Only citations emitted by the web tool can
+become evidence, and the dashboard links them alongside their summaries. Source links document
+provenance. Evidence in this live workflow is timestamped at its web retrieval time. The
+researcher filters known prediction-market domains and is instructed to exclude market probabilities. The natural-language workflow creates a custom event. Import
+a Polymarket contract explicitly to calculate a market benchmark for its exact conditions.

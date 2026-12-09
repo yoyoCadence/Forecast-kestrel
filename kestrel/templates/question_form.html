@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}New forecast · Forecast Kestrel{% endblock %}
+{% block content %}
+  <a class="back" href="/dashboard">← All events</a>
+  <section class="panel question-form">
+    <h1>New forecast</h1>
+    <form method="post" action="/dashboard/questions">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="job_id" value="{{ job_id }}">
+      <label for="question">Forecast question</label>
+      <textarea name="question" id="question" minlength="1" maxlength="600" rows="4" required
+        aria-describedby="timeframe">{{ question | default('') }}</textarea>
+      <p class="date" id="timeframe">Include a deadline if you have one. The default is 90 days in Taipei time.</p>
+      {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+      <button type="submit" class="primary">Research and forecast</button>
+    </form>
+  </section>
+{% endblock %}

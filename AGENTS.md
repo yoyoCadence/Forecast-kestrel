@@ -4,6 +4,11 @@ Use the service's OpenAPI at `/openapi.json` for request schemas. Run the CLI wi
 `KESTREL_API_URL` and `KESTREL_API_TOKEN` from the operator's environment. Use the same
 slug when retrying event creation and the same UUID when retrying evidence or forecast writes.
 
+For a standalone plain-language question, use `PUT /v1/questions/{uuid}` with
+`{"question": "..."}` and an optional `timezone` or aware `deadline`. Use `?wait=false` and
+`GET /v1/questions/{uuid}` for longer requests. Read the returned event, source links and
+deadline basis before quoting `forecast.probability`. Preserve the job UUID on a retry.
+
 1. Convert the prompt into a binary event with an explicit deadline, time zone, evidence source,
    and criteria for Yes, No, and void. Use the same event group for related expiry contracts.
 2. Register dated evidence. Group syndicated and derivative coverage under the originating

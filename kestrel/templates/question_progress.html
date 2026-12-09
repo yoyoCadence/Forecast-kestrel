@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Forecast request · Forecast Kestrel{% endblock %}
+{% block head %}{% if refresh %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block content %}
+<a class="back" href="/dashboard/questions/new">← New forecast</a>
+<div class="intro event-intro">
+  <div>
+    <h1>{{ job.research.event.question if job.research and job.research.event else job.request.question }}</h1>
+    {% if job.research and job.research.event %}
+      <p class="date">Deadline {{ job.research.event.deadline | date_text }}{% if job.research.deadline_basis == 'default' %} · 90-day default{% endif %}</p>
+    {% endif %}
+  </div>
+</div>
+{% if job.status == "completed" %}
+  <section class="panel question-result">
+    <h2>Reviewed probability</h2>
+    <p class="probability">{{ "%.1f" | format(100 * job.forecast.probability) }}%</p>
+    {% set forecast = job.forecast.forecast_versions | selectattr("stage", "equalto", "reviewed") | first %}
+    <p class="note">{{ forecast.rationale }}</p>
+    <a href="/dashboard/events/{{ job.forecast.event_slug }}">View forecast versions and resolution rules</a>
+  </section>
+{% elif retry %}
+  <section class="panel question-result">
+    <h2>Resume forecast</h2>
+    <p class="note" role="status">{{ job.last_error or "The previous attempt has not finished." }}</p>
+    <form method="post" action="/dashboard/questions/{{ job.id }}/resume">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="primary" type="submit">Resume</button>
+    </form>
+  </section>
+{% elif job.finished_at %}
+  <section class="panel question-result">
+    {% if job.status == "outcome_reported" %}<h2>Outcome already reported</h2>
+    {% elif job.status == "needs_clarification" %}<h2>Question needs clarification</h2>
+    {% elif job.status == "deadline_passed" %}<h2>Deadline passed</h2>
+    {% else %}<h2>Insufficient evidence</h2>{% endif %}
+    <p class="note">{{ job.research.message }}</p>
+  </section>
+{% else %}
+  <p class="panel empty" role="status">
+    {% if job.status == "assessing" %}Checking the cited sources and defining the event.
+    {% elif job.status == "forecasting" %}Estimating the probability and reviewing the forecast.
+    {% else %}Searching for relevant public sources.{% endif %}
+  </p>
+{% endif %}
+{% if job.research and job.research.evidence %}
+  <section class="panel details question-result" aria-label="Cited evidence">
+    <h2>Cited evidence</h2>
+    {% for item in job.research.evidence %}
+      <article>
+        <h3><a href="{{ item.url }}">{{ item.title }}</a></h3>
+        {% if item.id == job.research.outcome_evidence_id %}<span class="state">Outcome source</span>{% endif %}
+        <p class="note">{{ item.summary }}</p>
+      </article>
+    {% endfor %}
+  </section>
+{% endif %}
+{% endblock %}
