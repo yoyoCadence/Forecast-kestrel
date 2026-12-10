@@ -150,6 +150,9 @@ validation. Raw forecasts are unchanged; a cold start or failed test returns ide
 The run response includes a calibration report (group counts, Brier gains, audit hash).
 For manual forecasts, POST /v1/events/{slug}/forecasts/{forecast_id}/calibration
 after recording a live reviewed forecast. This route invokes no language model API.
+If the model identity is marked `unverified`, or the event shared a group with
+another registered event at the forecast cutoff, the calibration gate returns
+the raw probability and its rejection reason.
 
 For isolated Python execution, run `python -m kestrel.calibration < snapshot.json`
 with probability, cutoff (aware ISO-8601), exclude_group, and observations (the fields of

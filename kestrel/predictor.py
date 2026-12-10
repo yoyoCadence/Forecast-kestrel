@@ -56,4 +56,4 @@ class OpenAIPredictor:
             prediction = ModelPrediction.model_validate_json(response_text(payload))
         except (TypeError, KeyError, ValidationError) as error:
             raise LedgerError(502, f"The {stage} model did not return a usable forecast") from error
-        return prediction, payload.get("model") or model
+        return prediction, payload.get("model") or f"unverified/{model}"

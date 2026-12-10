@@ -36,7 +36,7 @@ tables, record formats and migration runner.
    Payload: id, stage=blind, mode=live, as_of, probability, rationale, method,
    evidence_ids, parent_id=null, run_id. Use a specific model/protocol identifier,
    e.g. chatgpt/<actual-model-id>/forecast-v2/self-review; if exact model version
-   cannot be verified, mark the identity as unverified and do not pool it with
+   cannot be verified, use a method such as `chatgpt/unverified/forecast-v2` and do not pool it with
    a verified model or claim a calibrated result. Review after the blind write.
 5. Seal a reviewed record with a separate UUID, parent_id=blind id, same run,
    method, cutoff and evidence. Label self-review versus independent review in
@@ -61,7 +61,10 @@ tables, record formats and migration runner.
    Python's bootstrap**. The authenticated operator must have actually executed
    the canonical program. Do not mix different calibration implementations on
    the same parent. Unverified model IDs and incoherent multi-deadline corrections
-   must not be adopted. Keep an audit of rejected gates, including cold starts.
+   must not be adopted. Register related deadlines in one group before forecasting any of
+   them. The SQL and HTTP paths return a reason and retain the raw probability when a method
+   contains the `unverified` segment or another event in that group already existed at the
+   forecast cutoff. Keep an audit of rejected gates, including cold starts.
 7. Resolve by `SELECT kestrel_agent.settle_event('slug',$json$...$json$::jsonb)`
    with outcome, effective_at, source_url, rationale; use the first time the event
    became decidable under its rules. Verify authoritative evidence and deadline.
