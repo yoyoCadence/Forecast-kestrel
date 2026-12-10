@@ -1,4 +1,3 @@
-import math
 import random
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
@@ -9,10 +8,9 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 from pydantic import Field, model_validator
 
+from .calibration import LOG_LOSS_EPSILON, binary_losses
 from .ledger import require, saved, unpack
 from .models import Input, Note, Probability, ShortText, Slug
-
-EPSILON = 1e-6
 
 
 class ExperimentArm(Input):
@@ -202,11 +200,6 @@ class Experiments:
         return {"experiment": experiment, **summarize(experiment, rows)}
 
 
-def binary_losses(probability, target):
-    correct = probability if target else 1 - probability
-    return (probability - target) ** 2, -math.log(max(EPSILON, correct))
-
-
 def summarize(experiment, rows):
     arms = [item.name for item in experiment.arms]
     by_event = defaultdict(list)
@@ -278,7 +271,7 @@ def summarize(experiment, rows):
                 )
             )
         row["gain_intervals_95"] = paired_intervals(gains)
-    return {"coverage": dict(coverage), "results": results, "log_loss_epsilon": EPSILON}
+    return {"coverage": dict(coverage), "results": results, "log_loss_epsilon": LOG_LOSS_EPSILON}
 
 
 def paired_intervals(gains):

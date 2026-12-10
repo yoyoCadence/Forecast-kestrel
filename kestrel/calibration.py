@@ -16,6 +16,7 @@ ALPHAS = (1.0, 0.9, 0.75, 0.5, 0.25)
 MIN_TRAIN = 30
 MIN_VALIDATION = 20
 MIN_GAIN = 0.005
+LOG_LOSS_EPSILON = 1e-6
 
 
 def horizon_bucket(hours):
@@ -49,6 +50,11 @@ class Observation:
             raise ValueError("Invalid binary observation")
 
 
+def binary_losses(probability, target):
+    correct = probability if target else 1 - probability
+    return (probability - target) ** 2, -math.log(max(LOG_LOSS_EPSILON, correct))
+
+
 def loss(rows, alpha=1.0):
     return fmean((shrink(row.probability, alpha) - row.outcome) ** 2 for row in rows)
 
@@ -60,14 +66,8 @@ def bootstrap_lower(gains):
     return draws[99]
 
 
-def calibrate(probability, rows, *, cutoff, exclude_group):
-    """Return an auditable proposal; identity is the default and failure fallback.
-
-    Caller supplies a single method/category/horizon cohort. Only the earliest
-    eligible forecast per group is used, so multiple deadlines cannot inflate n.
-    """
-    if cutoff.utcoffset() is None or not 0 <= probability <= 1:
-        raise ValueError("Use a timezone-aware cutoff and a valid probability")
+def eligible_cohort(rows, *, cutoff, exclude_group):
+    """Keep one pre-outcome forecast per event group with its label available by cutoff."""
     eligible = [
         row for row in rows
         if row.group != exclude_group
@@ -78,15 +78,30 @@ def calibrate(probability, rows, *, cutoff, exclude_group):
     unique = {}
     for row in eligible:
         unique.setdefault(row.group, row)
-    cohort = list(unique.values())
+    return list(unique.values())
+
+
+def cohort_fingerprint(cohort):
     fingerprint_rows = [
         {key: value.isoformat() if isinstance(value, datetime) else value
          for key, value in asdict(row).items()}
         for row in cohort
     ]
-    fingerprint = hashlib.sha256(
+    return hashlib.sha256(
         json.dumps(fingerprint_rows, sort_keys=True).encode()
     ).hexdigest()
+
+
+def calibrate(probability, rows, *, cutoff, exclude_group):
+    """Return an auditable proposal; identity is the default and failure fallback.
+
+    Caller supplies a single method/category/horizon cohort. Only the earliest
+    eligible forecast per group is used, so multiple deadlines cannot inflate n.
+    """
+    if cutoff.utcoffset() is None or not 0 <= probability <= 1:
+        raise ValueError("Use a timezone-aware cutoff and a valid probability")
+    cohort = eligible_cohort(rows, cutoff=cutoff, exclude_group=exclude_group)
+    fingerprint = cohort_fingerprint(cohort)
     report = {
         "version": VERSION, "cutoff": cutoff.isoformat(), "fingerprint": fingerprint,
         "groups": len(cohort), "training_groups": 0, "validation_groups": 0,
@@ -126,19 +141,23 @@ def calibrate(probability, rows, *, cutoff, exclude_group):
     return report
 
 
-def main():
-    """Read JSON from stdin, write JSON to stdout; no third-party dependencies."""
-    import sys
-
-    payload = json.load(sys.stdin)
-    rows = [
+def parse_observations(payload):
+    return [
         Observation(**{
             key: datetime.fromisoformat(value) if key in {
                 "as_of", "forecast_recorded", "resolved_at", "resolution_recorded"
             } else value
             for key, value in item.items()
-        }) for item in payload["observations"]
+        }) for item in payload
     ]
+
+
+def main():
+    """Read JSON from stdin, write JSON to stdout; no third-party dependencies."""
+    import sys
+
+    payload = json.load(sys.stdin)
+    rows = parse_observations(payload["observations"])
     print(json.dumps(calibrate(payload["probability"], rows,
                                cutoff=datetime.fromisoformat(payload["cutoff"]),
                                exclude_group=payload["exclude_group"]), indent=2))
