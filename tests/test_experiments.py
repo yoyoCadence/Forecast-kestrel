@@ -145,6 +145,9 @@ def test_group_weighted_scoring_requires_all_arms_before_the_outcome(client):
     assert adaptive["brier"] == pytest.approx(((0.01 + 0.04) / 2 + 0.16) / 2)
     assert adaptive["groups"] == 2
     assert adaptive["log_loss_gain"] > 0
+    assert adaptive["gain_intervals_95"]["brier"] == pytest.approx([0.09, 0.225])
+    assert adaptive["gain_intervals_95"]["log_loss"][0] > 0
+    assert control["gain_intervals_95"] is None
     assert adaptive["mean_cost_usd"] == 0.02
     assert control["mean_cost_usd"] is None
 
@@ -154,3 +157,17 @@ def test_experiment_refuses_enrollment_outside_the_preregistered_window(client):
     for hours in (0.5, 5):
         slug = event(client, hours=hours)
         assert client.put(f"{base}/events/{slug}", json={}).status_code == 409
+
+
+def test_experiment_dashboard_lists_trials_with_coverage_and_protocol(client):
+    base = trial(client)
+    slug = base.rsplit("/", 1)[-1]
+    entries = client.get("/v1/experiments").json()
+    assert any(row["slug"] == slug for row in entries)
+    assert client.get("/dashboard/experiments", follow_redirects=False).status_code == 303
+    client.post("/dashboard/login", data={"token": "test-token"})
+    listing = client.get("/dashboard/experiments")
+    assert listing.is_success and slug in listing.text
+    page = client.get(f"/dashboard/experiments/{slug}")
+    assert page.is_success
+    assert "Preregistered protocol" in page.text and "No settled events" in page.text

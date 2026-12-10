@@ -283,6 +283,10 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
     def read_question(job_id: UUID):
         return questions.read(job_id)
 
+    @app.get("/v1/experiments", dependencies=secured)
+    def list_experiments(limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0)):
+        return experiments.list(limit, offset)
+
     @app.put("/v1/experiments/{trial}", dependencies=secured)
     def register_experiment(trial: Slug, spec: ExperimentSpec):
         return experiments.register(trial, spec)
@@ -303,5 +307,5 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
     def experiment_report(trial: Slug):
         return experiments.report(trial)
 
-    mount_dashboard(app, ledger, token, questions, settlements)
+    mount_dashboard(app, ledger, token, questions, settlements, experiments)
     return app

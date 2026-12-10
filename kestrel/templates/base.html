@@ -17,6 +17,7 @@
           <nav aria-label="Workspace">
             <a href="/dashboard" {% if active == "events" %}aria-current="page"{% endif %}>Events</a>
             <a href="/dashboard/resolutions" {% if active == "resolutions" %}aria-current="page"{% endif %}>Resolutions</a>
+            <a href="/dashboard/experiments" {% if active == "experiments" %}aria-current="page"{% endif %}>Experiments</a>
             <a href="/dashboard/evaluation" {% if active == "evaluation" %}aria-current="page"{% endif %}>Evaluation</a>
           </nav>
           <form method="post" action="/dashboard/logout">

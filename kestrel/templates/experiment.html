@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}{{ trial }} · Forecast Kestrel{% endblock %}
+{% block content %}
+  <a class="back" href="/dashboard/experiments">← All experiments</a>
+  <div class="intro event-intro">
+    <div>
+      <h1 class="trial-name">{{ trial }}</h1>
+      <p class="date">{{ experiment.horizon_hours }}h horizon · {{ experiment.window_hours }}h enrollment window</p>
+    </div>
+  </div>
+  <dl class="panel experiment-coverage">
+    <div><dt>Enrolled</dt><dd>{{ coverage.enrolled }}</dd></div>
+    <div><dt>Matched</dt><dd>{{ coverage.matched }}</dd></div>
+    <div><dt>Pending</dt><dd>{{ coverage.pending }}</dd></div>
+    <div><dt>Incomplete</dt><dd>{{ coverage.incomplete }}</dd></div>
+    <div><dt>Void</dt><dd>{{ coverage.void }}</dd></div>
+  </dl>
+  <section aria-labelledby="scores">
+    <h2 id="scores">Paired results</h2>
+    {% if coverage.matched %}
+      <div class="panel table-box" role="region" aria-label="Matched experiment scores" tabindex="0">
+        <table>
+          <thead><tr><th>Arm</th><th>Groups</th><th>Brier</th><th>Log Loss</th><th>Brier gain</th><th>Log Loss gain</th><th>Mean recorded cost</th></tr></thead>
+          <tbody>
+            {% for row in results %}
+              <tr>
+                <th scope="row">{{ row.arm }}{% if row.arm == experiment.control %} · control{% endif %}</th>
+                <td>{{ row.groups }}</td>
+                <td>{{ "%.4f" | format(row.brier) }}</td>
+                <td>{{ "%.4f" | format(row.log_loss) }}</td>
+                {% for metric in ['brier', 'log_loss'] %}
+                  <td>{{ "%+.4f" | format(row[metric ~ '_gain']) }}
+                    {% if row.gain_intervals_95 %}
+                      <span class="score-interval">{{ "%+.4f" | format(row.gain_intervals_95[metric][0]) }} to {{ "%+.4f" | format(row.gain_intervals_95[metric][1]) }}</span>
+                    {% endif %}
+                  </td>
+                {% endfor %}
+                <td>{% if row.mean_cost_usd is not none %}${{ "%.4f" | format(row.mean_cost_usd) }} · {{ row.known_costs }} of {{ coverage.matched }}{% else %}Unrecorded{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="date">Positive gains favor the arm. Ranges show descriptive 95% group bootstrap intervals using at least two groups.</p>
+    {% else %}
+      <p class="panel empty">No settled events have eligible forecasts from every arm.</p>
+    {% endif %}
+  </section>
+  <section class="panel details trial-details" aria-labelledby="protocol">
+    <h2 id="protocol">Preregistered protocol</h2>
+    <p class="note">{{ experiment.shared_constraints }}</p>
+    <ul class="sources">
+      {% for arm in experiment.arms %}
+        <li>{{ arm.name }} · {{ arm.model }} · {{ arm.protocol }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endblock %}

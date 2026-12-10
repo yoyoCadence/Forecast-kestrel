@@ -81,7 +81,7 @@ async def read_form(request, limit):
         raise HTTPException(400, "Invalid form input") from error
 
 
-def mount_dashboard(app: FastAPI, ledger, token, questions, settlements):
+def mount_dashboard(app: FastAPI, ledger, token, questions, settlements, experiments):
     app.mount(
         "/dashboard/static",
         StaticFiles(directory=str(files("kestrel").joinpath("static"))),
@@ -213,6 +213,27 @@ def mount_dashboard(app: FastAPI, ledger, token, questions, settlements):
             return redirect_login()
         timeline = ledger.timeline(slug)
         return document("event.html", **timeline, active="events")
+
+    @app.get("/dashboard/experiments", include_in_schema=False)
+    def experiment_list(request: Request, page: int = Query(1, ge=1, le=10000)):
+        if not logged_in(request):
+            return redirect_login()
+        rows = experiments.list(31, (page - 1) * 30)
+        return document(
+            "experiments.html",
+            rows=rows[:30],
+            page=page,
+            has_next=len(rows) > 30,
+            active="experiments",
+        )
+
+    @app.get("/dashboard/experiments/{trial}", include_in_schema=False)
+    def experiment_detail(request: Request, trial: Slug):
+        if not logged_in(request):
+            return redirect_login()
+        return document(
+            "experiment.html", trial=trial, active="experiments", **experiments.report(trial)
+        )
 
     @app.get("/dashboard/resolutions", include_in_schema=False)
     def resolution_queue(

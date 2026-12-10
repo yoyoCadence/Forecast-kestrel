@@ -1,4 +1,5 @@
 import math
+import random
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from statistics import fmean
@@ -70,6 +71,15 @@ class Experiments:
         row = conn.execute(query, (trial, event)).fetchone()
         require(row is not None, "Enrollment not found", 404)
         return row
+
+    def list(self, limit=30, offset=0):
+        with self.ledger.connect() as conn:
+            rows = conn.execute(
+                """SELECT x.* FROM experiments x
+                   ORDER BY x.created_at DESC, x.slug LIMIT %s OFFSET %s""",
+                (limit, offset),
+            ).fetchall()
+        return [unpack(row) for row in rows]
 
     def register(self, slug, spec):
         payload = spec.model_dump(mode="json")
@@ -251,4 +261,37 @@ def summarize(experiment, rows):
     for row in results:
         row["brier_gain"] = control["brier"] - row["brier"] if case_count else None
         row["log_loss_gain"] = control["log_loss"] - row["log_loss"] if case_count else None
+    control_groups = scores[experiment.control]
+    for row in results:
+        row["gain_intervals_95"] = None
+        if row["arm"] == experiment.control or len(control_groups) < 2:
+            continue
+        gains = []
+        for group in sorted(control_groups):
+            control_values = control_groups[group]
+            values = scores[row["arm"]][group]
+            gains.append(
+                tuple(
+                    fmean(record[metric] for record in control_values)
+                    - fmean(record[metric] for record in values)
+                    for metric in (0, 1)
+                )
+            )
+        row["gain_intervals_95"] = paired_intervals(gains)
     return {"coverage": dict(coverage), "results": results, "log_loss_epsilon": EPSILON}
+
+
+def paired_intervals(gains):
+    """Percentile intervals resampling whole event groups while preserving pairing."""
+    rng = random.Random(20261210)
+    brier, log_loss = [], []
+    for _ in range(2000):
+        sample = rng.choices(gains, k=len(gains))
+        brier.append(fmean(value[0] for value in sample))
+        log_loss.append(fmean(value[1] for value in sample))
+    brier.sort()
+    log_loss.sort()
+    return {
+        "brier": [brier[49], brier[1949]],
+        "log_loss": [log_loss[49], log_loss[1949]],
+    }
