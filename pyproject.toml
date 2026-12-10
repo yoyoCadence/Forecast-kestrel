@@ -23,6 +23,7 @@ dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
 [project.scripts]
 kestrel = "kestrel.cli:main"
 kestrel-monitor = "kestrel.monitor:main"
+kestrel-verify-markets = "kestrel.settlements:main"
 
 [tool.setuptools.package-data]
 kestrel = ["*.sql", "static/*.css", "templates/*.html"]

@@ -199,8 +199,10 @@ class Ledger:
             )
             if resolution.outcome == "no":
                 require(
-                    resolution.effective_at >= event.deadline, "No can settle after the deadline"
+                    resolution.effective_at >= event.deadline, "No can settle at or after the deadline"
                 )
+            if resolution.outcome == "yes":
+                require(resolution.effective_at < event.deadline, "Yes must precede the deadline")
             row = conn.execute(
                 "INSERT INTO resolutions (event_slug, payload) VALUES (%s, %s) RETURNING *",
                 (slug, Jsonb(payload)),

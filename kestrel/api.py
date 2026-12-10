@@ -32,6 +32,7 @@ from .predictor import OpenAIPredictor
 from .questions import QuestionResearch
 from .research import OpenAIResearcher, QuestionRequest
 from .runs import ForecastRuns
+from .settlements import SettlementQueue
 
 
 def create_app(dsn=None, token=None, *, market_client=None, predictor=None, researcher=None):
@@ -42,6 +43,7 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
     ledger = Ledger(dsn)
     experiments = Experiments(ledger)
     markets = market_client or Polymarket()
+    settlements = SettlementQueue(ledger, markets)
     model = predictor or OpenAIPredictor()
     runner = ForecastRuns(ledger, model, markets)
     research_client = researcher or OpenAIResearcher(getattr(model, "http", None))
@@ -177,22 +179,21 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
             response,
         )
 
+    @app.get("/v1/resolution-queue", dependencies=secured)
+    def settlement_queue(
+        limit: int = Query(30, ge=1, le=100),
+        offset: int = Query(0, ge=0),
+        markets_only: bool = False,
+    ):
+        return settlements.list(limit, offset, markets_only=markets_only)
+
+    @app.post("/v1/events/{slug}/market-resolution-check", dependencies=secured, status_code=201)
+    def check_market_outcome(slug: Slug):
+        return settlements.check(slug)
+
     @app.post("/v1/events/{slug}/market-settlement", dependencies=secured, status_code=201)
     def market_settlement(slug: Slug, spec: MarketSettlement, response: Response):
-        event = market_event(slug)
-        outcome = markets.outcome(event)
-        return result(
-            ledger.resolve(
-                slug,
-                Resolution(
-                    outcome=outcome,
-                    source_url=event.market_url,
-                    effective_at=spec.effective_at,
-                    rationale=spec.rationale,
-                ),
-            ),
-            response,
-        )
+        return result(settlements.settle_market(slug, spec), response)
 
     @app.post("/v1/events/{slug}/bayesian-updates", dependencies=secured, status_code=201)
     def update_probability(slug: Slug, spec: BayesUpdate, response: Response):
@@ -302,5 +303,5 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
     def experiment_report(trial: Slug):
         return experiments.report(trial)
 
-    mount_dashboard(app, ledger, token, questions)
+    mount_dashboard(app, ledger, token, questions, settlements)
     return app

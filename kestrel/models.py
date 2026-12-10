@@ -120,6 +120,15 @@ class ReplayMarket(Input):
 class MarketSettlement(Input):
     effective_at: AwareDatetime
     rationale: Note
+    source_url: HttpUrl | None = None
+
+
+class MarketResolutionCheck(Input):
+    status: Literal["provider_pending", "verified", "requires_review", "provider_unavailable"]
+    reason: ShortText
+    outcome: Literal["yes", "no"] | None = None
+    provider_closed_at: AwareDatetime | None = None
+    condition_id: ShortText
 
 
 class BayesUpdate(Input):

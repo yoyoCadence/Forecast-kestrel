@@ -180,3 +180,19 @@ Register native, fixed, adaptive or calibrated arms before forecasting. Freeze
 a shared evidence packet, seal each arm's probability separately, and measure
 paired Brier and Log Loss against a declared control. See [the experiment
 workflow](docs/experiments.md).
+
+## Resolution verification
+
+Open **Resolutions** in the dashboard or read `GET /v1/resolution-queue`. For an
+imported market, `POST /v1/events/{slug}/market-resolution-check` compares the
+current contract and its finalized binary payout with the frozen question, rules
+and condition ID. The receipt is stored and visible in the queue. Run
+`kestrel-verify-markets` for one pass, or add an interval in seconds for continued
+monitoring. The checks use public data and no model API.
+
+Verification leaves the event awaiting settlement. Confirm the earliest time at
+which the outcome was known under the frozen rules, and pass it as
+`effective_at` to `POST /v1/events/{slug}/market-settlement`. Include the primary
+source as `source_url` when available. The platform's recorded close time remains
+an audit detail. Custom questions and contracts whose payout or rules require
+interpretation remain in the queue for source-based operator resolution.
