@@ -15,6 +15,7 @@ Experiments neither affect live calibration training nor call an external model 
 | Freeze one existing event and optional evidence IDs | `PUT /v1/experiments/{trial}/events/{slug}` |
 | Retrieve the identical packet for each arm | `GET /v1/experiments/{trial}/events/{slug}` |
 | Seal one probability, rationale and unique session reference | `PUT /v1/experiments/{trial}/events/{slug}/arms/{arm}` |
+| List registered trials | `GET /v1/experiments` |
 | Read coverage and matched evaluation | `GET /v1/experiments/{trial}/report` |
 
 The enrollment window spans `[event.deadline - horizon_hours - window_hours,
@@ -32,3 +33,9 @@ or Log Loss gains mean improvement against the designated control. Log Loss
 uses a probability floor of 1e-6. Known costs are reported with their sample size.
 Enroll all eligible events in advance, including those that may be difficult to
 forecast. Keep any future validation cohort untouched while choosing protocols.
+
+Use the private **Experiments** dashboard to browse registered trials and their
+reports. The report includes deterministic, descriptive 95% percentile intervals
+for paired Brier and Log Loss gains when at least two groups are available.
+Each draw resamples entire event groups, keeping each arm and control paired.
+Small or related samples can leave these intervals unstable.

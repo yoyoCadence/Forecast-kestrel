@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Experiments · Forecast Kestrel{% endblock %}
+{% block content %}
+  <div class="intro">
+    <h1>Experiments</h1>
+    <a class="quiet" href="/docs#/default/register_experiment_v1_experiments__trial__put">Register via API</a>
+  </div>
+  {% if rows %}
+    <ul class="events">
+      {% for item in rows %}
+        <li class="panel event">
+          <div>
+            <h2><a href="/dashboard/experiments/{{ item.slug }}">{{ item.slug }}</a></h2>
+            <p class="date">{{ item.arms | length }} arms · {{ item.horizon_hours }}h horizon · {{ item.created_at | date_text }}</p>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+    {% if page > 1 or has_next %}
+      <nav class="pages" aria-label="Experiment pages">
+        {% if page > 1 %}<a href="?page={{ page - 1 }}">Previous</a>{% endif %}
+        <span>Page {{ page }}</span>
+        {% if has_next %}<a href="?page={{ page + 1 }}">Next</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <p class="panel empty">No prospective experiments have been registered.</p>
+  {% endif %}
+{% endblock %}
