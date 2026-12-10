@@ -1,13 +1,14 @@
 import json
 import re
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 from pydantic import ValidationError
 
 from .ledger import LedgerError
-from .models import Event, MarketImport, MarketQuote, OrderBook
+from .models import Event, MarketImport, MarketQuote, MarketResolutionCheck, OrderBook
 
 GAMMA = "https://gamma-api.polymarket.com"
 CLOB = "https://clob.polymarket.com"
@@ -35,6 +36,16 @@ def array(value):
     if not isinstance(parsed, list):
         raise TypeError("Expected an array")
     return parsed
+
+
+def parse_provider_close(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        date = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return date.astimezone(UTC) if date.tzinfo else None
 
 
 class Polymarket:
@@ -126,20 +137,65 @@ class Polymarket:
             raise LedgerError(404, "No historical price within 24 hours before the cut-off")
         return max(eligible, key=lambda item: item[0])
 
-    def outcome(self, event: Event):
-        market = self.lookup(market_slug(str(event.market_url)))
+    def resolution_check(self, event: Event) -> MarketResolutionCheck:
+        condition = event.market_condition_id
         try:
-            if market["conditionId"] != event.market_condition_id:
-                raise ValueError("Market condition changed")
-            if not market["closed"] or market.get("umaResolutionStatus") != "resolved":
-                raise LedgerError(409, "Polymarket has not reported a final resolution")
+            market = self.lookup(market_slug(str(event.market_url)))
+        except LedgerError as error:
+            return MarketResolutionCheck(
+                status="provider_unavailable",
+                reason=str(error),
+                condition_id=condition,
+            )
+        if not isinstance(market, dict) or not isinstance(market.get("closed"), bool):
+            return MarketResolutionCheck(
+                status="provider_unavailable",
+                reason="Invalid provider response",
+                condition_id=condition,
+            )
+        if (
+            market.get("conditionId") != condition
+            or " ".join(str(market.get("question", "")).split()) != " ".join(event.question.split())
+            or " ".join(str(market.get("description", "")).split()) != " ".join(event.rules.split())
+        ):
+            return MarketResolutionCheck(
+                status="requires_review",
+                reason="The provider contract or its rules changed",
+                condition_id=condition,
+            )
+        if not market["closed"] or market.get("umaResolutionStatus") != "resolved":
+            return MarketResolutionCheck(
+                status="provider_pending",
+                reason="The provider has not finalized the payout",
+                condition_id=condition,
+            )
+        try:
             labels = [str(label).casefold() for label in array(market["outcomes"])]
-            prices = [float(price) for price in array(market["outcomePrices"])]
-            if sorted(labels) != ["no", "yes"] or sorted(prices) != [0, 1]:
-                raise LedgerError(409, "Settlement requires manual review")
-            return labels[prices.index(1)]
-        except (KeyError, TypeError, ValueError) as err:
-            raise LedgerError(502, "Polymarket returned an invalid settlement response") from err
+            prices = [Decimal(str(price)) for price in array(market["outcomePrices"])]
+            binary = sorted(labels) == ["no", "yes"] and sorted(prices) == [0, 1]
+        except (InvalidOperation, KeyError, TypeError, ValueError):
+            binary = False
+        if not binary:
+            return MarketResolutionCheck(
+                status="requires_review",
+                reason="The final payout is not a binary Yes or No",
+                condition_id=condition,
+            )
+        observed_close = parse_provider_close(market.get("closedTime"))
+        return MarketResolutionCheck(
+            status="verified",
+            reason="Final binary payout matches the frozen contract",
+            outcome=labels[prices.index(1)],
+            provider_closed_at=observed_close,
+            condition_id=condition,
+        )
+
+    def outcome(self, event: Event):
+        check = self.resolution_check(event)
+        if check.outcome is None:
+            status = 502 if check.status == "provider_unavailable" else 409
+            raise LedgerError(status, check.reason)
+        return check.outcome
 
     def discover(self, query, limit):
         payload = self.request(

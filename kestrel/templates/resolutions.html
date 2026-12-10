@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Resolution queue · Forecast Kestrel{% endblock %}
+{% block content %}
+  <div class="intro">
+    <h1>Resolution queue</h1>
+    <nav class="event-actions" aria-label="Resolution filters">
+      <a class="quiet" href="/dashboard/resolutions" {% if not markets_only %}aria-current="page"{% endif %}>All</a>
+      <a class="quiet" href="/dashboard/resolutions?markets_only=true" {% if markets_only %}aria-current="page"{% endif %}>Markets</a>
+    </nav>
+  </div>
+  {% if rows %}
+    <ul class="events">
+      {% for item in rows %}
+        <li class="panel event">
+          <div>
+            <h2><a href="/dashboard/events/{{ item.slug }}">{{ item.question }}</a></h2>
+            <p class="date">Deadline {{ item.deadline | date_text }}</p>
+            {% if item.verification %}
+              <p>{{ item.verification.reason }}{% if item.verification.outcome %} · {{ item.verification.outcome | upper }}{% endif %}</p>
+              <p class="date">Checked {{ item.checked_at | date_text }}</p>
+            {% endif %}
+          </div>
+          <span class="state">{{ item.status | replace('_', ' ') }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+    {% if page > 1 or has_next %}
+      <nav class="pages" aria-label="Resolution pages">
+        {% if page > 1 %}<a href="?page={{ page - 1 }}&amp;markets_only={{ 'true' if markets_only else 'false' }}">Previous</a>{% endif %}
+        <span>Page {{ page }}</span>
+        {% if has_next %}<a href="?page={{ page + 1 }}&amp;markets_only={{ 'true' if markets_only else 'false' }}">Next</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <p class="panel empty">There are no events awaiting resolution in this view.</p>
+  {% endif %}
+{% endblock %}

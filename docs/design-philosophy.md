@@ -69,7 +69,9 @@ Python environment with an operator-supplied snapshot; this is not a database wr
   operator responsibility.
 - P1: deploy and validate the private persistence path; extend the initial non-market evaluation
   dashboard and paired calibrated-vs-raw summaries, and build automated
-  resolution verification. Include Log Loss, Brier, calibration, costs and uncertainty.
+  resolution verification. Market payout verification and a private resolution queue
+  are implemented. Custom outcomes and effective times still require source-based
+  operator verification. Include Log Loss, Brier, calibration, costs and uncertainty.
 - P1: test more expressive calibration (logistic/isotonic), learned blend weights,
   and other methods only with nested or fresh time-separated evaluation. Maintain
   a final untouched prospective test stream; do not tune on the reporting holdout.

@@ -147,3 +147,8 @@ tbody tr { border-top: 1px solid var(--line); }
 .question-form textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
 .question-result > :is(p, a, form) { margin-top: 10px; }
 .question-result > a { display: inline-block; }
+
+@media (max-width: 500px) {
+  .event { align-items: start; flex-wrap: wrap; }
+  .top nav { gap: 14px; }
+}

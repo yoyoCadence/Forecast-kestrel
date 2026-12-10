@@ -81,7 +81,7 @@ async def read_form(request, limit):
         raise HTTPException(400, "Invalid form input") from error
 
 
-def mount_dashboard(app: FastAPI, ledger, token, questions):
+def mount_dashboard(app: FastAPI, ledger, token, questions, settlements):
     app.mount(
         "/dashboard/static",
         StaticFiles(directory=str(files("kestrel").joinpath("static"))),
@@ -213,6 +213,22 @@ def mount_dashboard(app: FastAPI, ledger, token, questions):
             return redirect_login()
         timeline = ledger.timeline(slug)
         return document("event.html", **timeline, active="events")
+
+    @app.get("/dashboard/resolutions", include_in_schema=False)
+    def resolution_queue(
+        request: Request, page: int = Query(1, ge=1, le=10000), markets_only: bool = False
+    ):
+        if not logged_in(request):
+            return redirect_login()
+        rows = settlements.list(31, (page - 1) * 30, markets_only=markets_only)
+        return document(
+            "resolutions.html",
+            rows=rows[:30],
+            page=page,
+            has_next=len(rows) > 30,
+            markets_only=markets_only,
+            active="resolutions",
+        )
 
     @app.get("/dashboard/evaluation", include_in_schema=False)
     def evaluation_view(
