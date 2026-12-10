@@ -11,6 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .dashboard import mount_dashboard
 from .evaluation import evaluate, paper_fill
+from .experiments import EnrollmentSpec, Experiments, ExperimentSpec, SealedPrediction
 from .learning import calibrate_review
 from .ledger import Ledger, LedgerError, Saved, bayes, require, score
 from .markets import Polymarket
@@ -39,6 +40,7 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
     if not dsn or not token:
         raise RuntimeError("Set KESTREL_DATABASE_URL and KESTREL_API_TOKEN")
     ledger = Ledger(dsn)
+    experiments = Experiments(ledger)
     markets = market_client or Polymarket()
     model = predictor or OpenAIPredictor()
     runner = ForecastRuns(ledger, model, markets)
@@ -223,11 +225,13 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
         timeline = ledger.timeline(slug)
         parent = next((r for r in timeline["forecasts"] if r["id"] == forecast_id), None)
         require(parent is not None, "Forecast not found", 404)
-        require(parent["stage"] == "reviewed" and parent["mode"] == "live",
-                "Calibration requires a live reviewed forecast")
-        event = Event.model_validate({
-            key: value for key, value in timeline["event"].items() if key != "created_at"
-        })
+        require(
+            parent["stage"] == "reviewed" and parent["mode"] == "live",
+            "Calibration requires a live reviewed forecast",
+        )
+        event = Event.model_validate(
+            {key: value for key, value in timeline["event"].items() if key != "created_at"}
+        )
         return calibrate_review(ledger, event, parent)
 
     @app.get("/v1/evaluation", dependencies=secured)
@@ -277,6 +281,26 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
     @app.get("/v1/questions/{job_id}", dependencies=secured)
     def read_question(job_id: UUID):
         return questions.read(job_id)
+
+    @app.put("/v1/experiments/{trial}", dependencies=secured)
+    def register_experiment(trial: Slug, spec: ExperimentSpec):
+        return experiments.register(trial, spec)
+
+    @app.put("/v1/experiments/{trial}/events/{slug}", dependencies=secured)
+    def enroll_event(trial: Slug, slug: Slug, spec: EnrollmentSpec):
+        return experiments.enroll(trial, slug, spec)
+
+    @app.get("/v1/experiments/{trial}/events/{slug}", dependencies=secured)
+    def experiment_packet(trial: Slug, slug: Slug):
+        return experiments.packet(trial, slug)
+
+    @app.put("/v1/experiments/{trial}/events/{slug}/arms/{arm}", dependencies=secured)
+    def seal_experiment_arm(trial: Slug, slug: Slug, arm: Slug, prediction: SealedPrediction):
+        return experiments.submit(trial, slug, arm, prediction)
+
+    @app.get("/v1/experiments/{trial}/report", dependencies=secured)
+    def experiment_report(trial: Slug):
+        return experiments.report(trial)
 
     mount_dashboard(app, ledger, token, questions)
     return app

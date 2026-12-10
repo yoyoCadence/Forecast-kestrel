@@ -1,0 +1,254 @@
+import math
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta
+from statistics import fmean
+from typing import Annotated
+from uuid import UUID
+
+from psycopg.types.json import Jsonb
+from pydantic import Field, model_validator
+
+from .ledger import require, saved, unpack
+from .models import Input, Note, Probability, ShortText, Slug
+
+EPSILON = 1e-6
+
+
+class ExperimentArm(Input):
+    name: Slug
+    model: ShortText
+    protocol: ShortText
+
+
+class ExperimentSpec(Input):
+    arms: list[ExperimentArm] = Field(min_length=2, max_length=8)
+    control: Slug
+    shared_constraints: Note
+    horizon_hours: int = Field(default=168, ge=1, le=8760)
+    window_hours: int = Field(default=24, ge=1, le=168)
+
+    @model_validator(mode="after")
+    def validate_arms(self):
+        names = {arm.name for arm in self.arms}
+        if len(names) != len(self.arms) or self.control not in names:
+            raise ValueError("Name each arm uniquely and choose one as the control")
+        return self
+
+
+class EnrollmentSpec(Input):
+    evidence_ids: list[UUID] = Field(default_factory=list, max_length=30)
+
+    @model_validator(mode="after")
+    def validate_evidence_ids(self):
+        if len(set(self.evidence_ids)) != len(self.evidence_ids):
+            raise ValueError("Each evidence ID may only appear once")
+        return self
+
+
+class SealedPrediction(Input):
+    probability: Probability
+    rationale: Note
+    session_ref: ShortText
+    cost_usd: Annotated[float, Field(ge=0, le=10000)] | None = None
+
+
+class Experiments:
+    def __init__(self, ledger):
+        self.ledger = ledger
+
+    @staticmethod
+    def experiment_row(conn, slug):
+        row = conn.execute("SELECT * FROM experiments WHERE slug = %s", (slug,)).fetchone()
+        require(row is not None, "Experiment not found", 404)
+        return row
+
+    @staticmethod
+    def enrollment_row(conn, trial, event, *, lock=False):
+        query = "SELECT * FROM experiment_events WHERE experiment_slug = %s AND event_slug = %s"
+        if lock:
+            query += " FOR UPDATE"
+        row = conn.execute(query, (trial, event)).fetchone()
+        require(row is not None, "Enrollment not found", 404)
+        return row
+
+    def register(self, slug, spec):
+        payload = spec.model_dump(mode="json")
+        with self.ledger.connect() as conn:
+            row = conn.execute(
+                """INSERT INTO experiments (slug, payload) VALUES (%s, %s)
+                   ON CONFLICT DO NOTHING RETURNING *""",
+                (slug, Jsonb(payload)),
+            ).fetchone()
+            return unpack(row) if row else saved(self.experiment_row(conn, slug), payload).data
+
+    def enroll(self, trial, slug, spec):
+        payload = spec.model_dump(mode="json")
+        with self.ledger.connect() as conn:
+            experiment = ExperimentSpec.model_validate(self.experiment_row(conn, trial)["payload"])
+            event = self.ledger.get_event(conn, slug, lock=True)["payload"]
+            row = conn.execute(
+                """SELECT * FROM experiment_events
+                   WHERE experiment_slug = %s AND event_slug = %s""",
+                (trial, slug),
+            ).fetchone()
+            if row:
+                require(
+                    row["payload"]["evidence_ids"] == payload["evidence_ids"],
+                    "Enrollment already has a frozen evidence packet",
+                    409,
+                )
+                return unpack(row)
+            self.ledger.require_open(conn, slug)
+            now = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
+            seal_by = datetime.fromisoformat(event["deadline"]) - timedelta(
+                hours=experiment.horizon_hours
+            )
+            require(
+                seal_by - timedelta(hours=experiment.window_hours) <= now < seal_by,
+                "Event is outside the experiment enrollment window",
+                409,
+            )
+            rows = conn.execute(
+                """SELECT id, payload FROM evidence
+                   WHERE event_slug = %s AND id = ANY(%s) AND recorded_at <= %s""",
+                (slug, spec.evidence_ids, now),
+            ).fetchall()
+            require(len(rows) == len(spec.evidence_ids), "Unknown or late evidence")
+            lookup = {str(row["id"]): row["payload"] for row in rows}
+            evidence = [lookup[value] for value in payload["evidence_ids"]]
+            require(
+                all(datetime.fromisoformat(item["available_at"]) <= now for item in evidence),
+                "Evidence was not available at the information cut-off",
+            )
+            packet = {
+                **payload,
+                "cutoff": now.isoformat(),
+                "seal_by": seal_by.isoformat(),
+                "event": {key: event[key] for key in ("question", "rules", "deadline")},
+                "evidence": evidence,
+            }
+            return unpack(
+                conn.execute(
+                    """INSERT INTO experiment_events (experiment_slug, event_slug, payload)
+                   VALUES (%s, %s, %s) RETURNING *""",
+                    (trial, slug, Jsonb(packet)),
+                ).fetchone()
+            )
+
+    def packet(self, trial, slug):
+        with self.ledger.connect() as conn:
+            return unpack(self.enrollment_row(conn, trial, slug))
+
+    def submit(self, trial, slug, arm, prediction):
+        payload = prediction.model_dump(mode="json")
+        with self.ledger.connect() as conn:
+            experiment = ExperimentSpec.model_validate(self.experiment_row(conn, trial)["payload"])
+            require(arm in {item.name for item in experiment.arms}, "Unknown experiment arm", 404)
+            self.ledger.get_event(conn, slug, lock=True)
+            enrollment = self.enrollment_row(conn, trial, slug, lock=True)["payload"]
+            submissions = conn.execute(
+                """SELECT * FROM experiment_predictions
+                   WHERE experiment_slug = %s AND event_slug = %s""",
+                (trial, slug),
+            ).fetchall()
+            existing = next((row for row in submissions if row["arm"] == arm), None)
+            if existing:
+                return saved(existing, payload).data
+            require(
+                all(row["payload"]["session_ref"] != prediction.session_ref for row in submissions),
+                "Use a separate prediction session for each arm",
+                409,
+            )
+            self.ledger.require_open(conn, slug)
+            now = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
+            require(
+                now < datetime.fromisoformat(enrollment["seal_by"]), "Sealing window closed", 409
+            )
+            return unpack(
+                conn.execute(
+                    """INSERT INTO experiment_predictions
+                   (experiment_slug, event_slug, arm, payload, recorded_at)
+                   VALUES (%s, %s, %s, %s, %s) RETURNING *""",
+                    (trial, slug, arm, Jsonb(payload), now),
+                ).fetchone()
+            )
+
+    def report(self, trial):
+        with self.ledger.connect() as conn:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            experiment = ExperimentSpec.model_validate(self.experiment_row(conn, trial)["payload"])
+            rows = conn.execute(
+                """
+                SELECT x.event_slug, e.payload->>'group' AS event_group,
+                       r.payload AS resolution, p.arm, p.payload AS prediction, p.recorded_at
+                  FROM experiment_events x JOIN events e ON x.event_slug = e.slug
+             LEFT JOIN resolutions r ON x.event_slug = r.event_slug
+             LEFT JOIN experiment_predictions p
+                    ON p.experiment_slug = x.experiment_slug AND p.event_slug = x.event_slug
+                 WHERE x.experiment_slug = %s ORDER BY x.event_slug, p.arm
+                """,
+                (trial,),
+            ).fetchall()
+        return {"experiment": experiment, **summarize(experiment, rows)}
+
+
+def binary_losses(probability, target):
+    correct = probability if target else 1 - probability
+    return (probability - target) ** 2, -math.log(max(EPSILON, correct))
+
+
+def summarize(experiment, rows):
+    arms = [item.name for item in experiment.arms]
+    by_event = defaultdict(list)
+    for row in rows:
+        by_event[row["event_slug"]].append(row)
+    coverage = Counter(enrolled=len(by_event), pending=0, void=0, incomplete=0, matched=0)
+    scores = {name: defaultdict(list) for name in arms}
+    for event in by_event.values():
+        meta = event[0]
+        resolution = meta["resolution"]
+        if not resolution:
+            coverage["pending"] += 1
+            continue
+        if resolution["outcome"] == "void":
+            coverage["void"] += 1
+            continue
+        effective = datetime.fromisoformat(resolution["effective_at"])
+        eligible = {
+            row["arm"]: row["prediction"]
+            for row in event
+            if row["prediction"] and row["recorded_at"] < effective
+        }
+        if set(eligible) != set(arms):
+            coverage["incomplete"] += 1
+            continue
+        coverage["matched"] += 1
+        target = int(resolution["outcome"] == "yes")
+        for name, prediction in eligible.items():
+            brier, log_loss = binary_losses(prediction["probability"], target)
+            scores[name][meta["event_group"]].append((brier, log_loss, prediction["cost_usd"]))
+
+    results = []
+    for arm, groups in scores.items():
+        values = [row for group in groups.values() for row in group]
+        costs = [row[2] for row in values if row[2] is not None]
+        results.append(
+            {
+                "arm": arm,
+                "groups": len(groups),
+                "brier": fmean(fmean(row[0] for row in group) for group in groups.values())
+                if groups
+                else None,
+                "log_loss": fmean(fmean(row[1] for row in group) for group in groups.values())
+                if groups
+                else None,
+                "known_costs": len(costs),
+                "mean_cost_usd": fmean(costs) if costs else None,
+            }
+        )
+    control = next(row for row in results if row["arm"] == experiment.control)
+    case_count = bool(coverage["matched"])
+    for row in results:
+        row["brier_gain"] = control["brier"] - row["brier"] if case_count else None
+        row["log_loss_gain"] = control["log_loss"] - row["log_loss"] if case_count else None
+    return {"coverage": dict(coverage), "results": results, "log_loss_epsilon": EPSILON}
