@@ -99,3 +99,23 @@ model API. The owner remains a trusted operator; database guards ensure structur
 consistency, not independent verification of externally executed Python or evidence.
 See [agent-ledger.md](agent-ledger.md). This is infrastructure, not a measured
 accuracy gain.
+
+## Offline challenger benchmark
+
+Run `python -m kestrel.calibration_benchmark < packet.json` on a private
+point-in-time calibration packet exported by the current ledger. This exploratory
+tool compares identity, shrinkage, a monotone logistic grid and isotonic regression. Use only authentic
+resolved live records for the same method, category and horizon, and keep
+candidate selection away from future results.
+
+The first half fits the candidates. The next quarter selects the lowest Brier
+score, with simpler candidates winning ties. The last quarter compares only that
+preselected candidate with identity. Earlier partitions discard any outcome
+whose label was recorded at or after the next partition began. The result stores
+a cohort fingerprint, post-embargo group counts, Brier and Log Loss, and a
+descriptive one-sided group-bootstrap bound for Brier gain. Small partitions or
+single-outcome fitting and selection partitions return an insufficiency status.
+The test records its outcome diversity alongside its scores. Keep the final sample untouched when
+changing benchmark rules. Isotonic can overfit small cohorts. The benchmark
+reports results for review and does not alter any stored prediction or policy.
+See [scikit-learn's calibration guide](https://scikit-learn.org/stable/modules/calibration.html#isotonic).
