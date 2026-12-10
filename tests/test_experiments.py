@@ -1,0 +1,156 @@
+import os
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from kestrel.api import create_app
+
+
+@pytest.fixture
+def client():
+    dsn = os.environ.get("KESTREL_TEST_DATABASE_URL")
+    if not dsn:
+        pytest.skip("Set KESTREL_TEST_DATABASE_URL")
+    with TestClient(
+        create_app(dsn, "test-token"), headers={"Authorization": "Bearer test-token"}
+    ) as http:
+        yield http
+
+
+def trial(client):
+    path = f"/v1/experiments/trial-{uuid4()}"
+    spec = {
+        "control": "native",
+        "horizon_hours": 1,
+        "window_hours": 3,
+        "shared_constraints": "Use only the frozen evidence and separate model sessions.",
+        "arms": [
+            {"name": "native", "model": "fixture-1", "protocol": "native-v1"},
+            {"name": "adaptive", "model": "fixture-1", "protocol": "forecast-v2"},
+        ],
+    }
+    assert client.put(path, json=spec).status_code == 200
+    assert client.put(path, json={**spec, "window_hours": 3}).status_code == 200
+    assert client.put(path, json={**spec, "horizon_hours": 2}).status_code == 409
+    return path
+
+
+def event(client, *, group=None, hours=2):
+    slug = f"match-{uuid4()}"
+    response = client.post(
+        "/v1/events",
+        json={
+            "slug": slug,
+            "group": group or slug,
+            "category": "testing",
+            "question": "Will the hardware launch?",
+            "rules": "Yes on official retail availability.",
+            "deadline": (datetime.now(UTC) + timedelta(hours=hours)).isoformat(),
+            "resolution_sources": ["https://example.com/official"],
+        },
+    )
+    assert response.status_code == 201, response.text
+    return slug
+
+
+def settle(client, slug, outcome="yes", effective=None):
+    response = client.put(
+        f"/v1/events/{slug}/resolution",
+        json={
+            "outcome": outcome,
+            "effective_at": (effective or datetime.now(UTC)).isoformat(),
+            "source_url": "https://example.com/official",
+            "rationale": "Verified against the published event rule.",
+        },
+    )
+    assert response.status_code == 201, response.text
+
+
+def forecast(client, path, arm, probability, session=None, cost_usd=None):
+    return client.put(
+        path + "/arms/" + arm,
+        json={
+            "probability": probability,
+            "rationale": "Forecast using the frozen protocol.",
+            "session_ref": session or f"session-{arm}",
+            "cost_usd": cost_usd,
+        },
+    )
+
+
+def test_preregistration_freezes_evidence_without_revealing_arms(client):
+    base = trial(client)
+    slug = event(client)
+    path = f"{base}/events/{slug}"
+    source = {
+        "url": "https://example.com/launch",
+        "title": "Vendor release schedule",
+        "summary": "The vendor has not published a release date.",
+        "source_cluster": "vendor",
+        "available_at": datetime.now(UTC).isoformat(),
+        "id": str(uuid4()),
+    }
+    assert client.post(f"/v1/events/{slug}/evidence", json=source).status_code == 201
+    assert client.put(path, json={"evidence_ids": [str(uuid4())]}).status_code == 422
+    packet = client.put(path, json={"evidence_ids": [source["id"]]})
+    assert packet.status_code == 200, packet.text
+    assert packet.json()["evidence"] == [
+        source | {"available_at": source["available_at"].replace("+00:00", "Z")}
+    ]
+    assert client.put(path, json={}).status_code == 409
+    assert forecast(client, path, "native", 0.45, "first").status_code == 200
+    assert forecast(client, path, "adaptive", 0.7, "first").status_code == 409
+    assert forecast(client, path, "native", 0.45, "first").status_code == 200
+    assert forecast(client, path, "native", 0.55, "first").status_code == 409
+    assert client.get(path).json() == packet.json()
+    assert client.get(base + "/report").json()["coverage"]["pending"] == 1
+
+
+def test_group_weighted_scoring_requires_all_arms_before_the_outcome(client):
+    base = trial(client)
+    shared_group = f"group-{uuid4()}"
+    for group, control, adaptive in [
+        (shared_group, 0.5, 0.9),
+        (shared_group, 0.5, 0.8),
+        (None, 0.5, 0.6),
+    ]:
+        slug = event(client, group=group)
+        path = f"{base}/events/{slug}"
+        assert client.put(path, json={}).status_code == 200
+        assert forecast(client, path, "native", control).status_code == 200
+        assert forecast(client, path, "adaptive", adaptive, cost_usd=0.02).status_code == 200
+        settle(client, slug)
+
+    late_slug = event(client)
+    late_path = f"{base}/events/{late_slug}"
+    assert client.put(late_path, json={}).status_code == 200
+    first = forecast(client, late_path, "native", 0.5)
+    effective = datetime.fromisoformat(first.json()["recorded_at"])
+    assert forecast(client, late_path, "adaptive", 0.99).status_code == 200
+    settle(client, late_slug, effective=effective)
+    assert forecast(client, late_path, "native", 0.5).status_code == 200
+
+    report = client.get(base + "/report").json()
+    assert report["coverage"] == {
+        "enrolled": 4,
+        "pending": 0,
+        "void": 0,
+        "incomplete": 1,
+        "matched": 3,
+    }
+    control, adaptive = report["results"]
+    assert control["brier"] == pytest.approx(0.25)
+    assert adaptive["brier"] == pytest.approx(((0.01 + 0.04) / 2 + 0.16) / 2)
+    assert adaptive["groups"] == 2
+    assert adaptive["log_loss_gain"] > 0
+    assert adaptive["mean_cost_usd"] == 0.02
+    assert control["mean_cost_usd"] is None
+
+
+def test_experiment_refuses_enrollment_outside_the_preregistered_window(client):
+    base = trial(client)
+    for hours in (0.5, 5):
+        slug = event(client, hours=hours)
+        assert client.put(f"{base}/events/{slug}", json={}).status_code == 409

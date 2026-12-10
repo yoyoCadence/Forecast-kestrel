@@ -173,3 +173,10 @@ algorithm on the connector-exported point-in-time snapshot. See
 review, audited calibration, settlement and limits. No extra model API key or public
 service is needed. The SQL connector does not independently execute Python's
 bootstrap; it accepts the audited output of the trusted operator's canonical run.
+
+## Prospective protocol comparisons
+
+Register native, fixed, adaptive or calibrated arms before forecasting. Freeze
+a shared evidence packet, seal each arm's probability separately, and measure
+paired Brier and Log Loss against a declared control. See [the experiment
+workflow](docs/experiments.md).

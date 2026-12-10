@@ -63,7 +63,10 @@ Python environment with an operator-supplied snapshot; this is not a database wr
   database. No credentials or personal forecast ledger in public GitHub.
 - P0: compare native model, fixed protocol, adaptive protocol, and empirically
   corrected protocol with matched events, information cutoff, resources and scoring
-  horizon; use independent sessions and prospectively sealed predictions.
+  horizon; use independent sessions and prospectively sealed predictions. The
+  [experiment registry](experiments.md) implements preregistration, packet freezing,
+  coverage and paired scoring. Running independent forecast sessions remains an
+  operator responsibility.
 - P1: deploy and validate the private persistence path; extend the initial non-market evaluation
   dashboard and paired calibrated-vs-raw summaries, and build automated
   resolution verification. Include Log Loss, Brier, calibration, costs and uncertainty.
