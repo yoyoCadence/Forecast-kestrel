@@ -20,6 +20,10 @@ def build_report(packet):
         cutoff=datetime.fromisoformat(packet["cutoff"]).astimezone(UTC),
         exclude_group=packet["exclude_group"],
     )
+    if packet.get("blocked_reason"):
+        if rows:
+            raise ValueError("Blocked calibration packets must not contain observations")
+        report["reason"] = packet["blocked_reason"]
     report.update(
         method=packet["method"], category=packet["category"],
         horizon_bucket=packet["horizon_bucket"],

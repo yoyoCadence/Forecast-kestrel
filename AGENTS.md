@@ -64,6 +64,8 @@ research tools. This mode requires neither an OpenAI API key nor a running Kestr
 
 - Select methods according to evidence and problem type; direct evidence can be enough.
 - Identify the actual model/version and method for each reviewed forecast, not just a brand.
+  Use the exact `unverified` method segment when the model ID is unknown, for example
+  `chatgpt/unverified/forecast-v2`. Register all related deadlines in one group before forecasting.
 - When a private authenticated service is configured, POST the raw reviewed forecast first,
   then POST /v1/events/{slug}/forecasts/{forecast_id}/calibration. Report the raw and approved
   calibrated values separately. Never invent historical observations or force a correction.

@@ -18,6 +18,17 @@ def calibrate_review(ledger, event, parent):
     if parent["mode"] != "live" or parent["stage"] != "reviewed":
         raise ValueError("Calibration requires a live reviewed forecast")
     with ledger.connect() as conn:
+        blocker = conn.execute(
+            "SELECT kestrel_agent.calibration_blocker(%s, %s) AS reason",
+            (event.slug, parent["id"]),
+        ).fetchone()["reason"]
+        if blocker:
+            report = calibrate(parent["probability"], [], cutoff=cutoff, exclude_group=event.group)
+            report.update(
+                reason=blocker, method=parent["method"], category=event.category,
+                horizon_bucket=bucket,
+            )
+            return {"report": report, "forecast": None}
         rows = conn.execute(
             """
             SELECT e.payload AS event, f.id, f.payload AS forecast,
