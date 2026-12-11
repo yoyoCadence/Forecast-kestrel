@@ -113,6 +113,89 @@ def test_private_sql_connector_round():
         # The test uses the CI database; the production smoke test rolls back.
 
 
+def test_followup_queue_uses_ledger_visibility_and_priorities():
+    dsn = os.environ.get("KESTREL_TEST_DATABASE_URL")
+    if not dsn:
+        pytest.skip("Set KESTREL_TEST_DATABASE_URL")
+    ledger = Ledger(dsn)
+    ledger.migrate()
+    slug = f"queue-{uuid4().hex}"
+    due = f"{slug}-due"
+    now = datetime.now(UTC)
+    event = {
+        "slug": slug,
+        "category": "hardware",
+        "group": slug,
+        "question": "Will the test hardware ship?",
+        "rules": "Yes if the hardware ships before the deadline. Otherwise No.",
+        "deadline": (now + timedelta(days=2)).isoformat(),
+        "resolution_sources": ["https://example.test/hardware"],
+    }
+    with ledger.connect() as conn:
+        def register(item):
+            conn.execute("SELECT kestrel_agent.register_event(%s)", (Jsonb(item),))
+
+        def add_evidence():
+            item = {
+                "id": str(uuid4()),
+                "url": "https://example.test/hardware",
+                "title": "Fixture",
+                "summary": "Synthetic only",
+                "source_cluster": "fixture",
+                "available_at": (now - timedelta(days=1)).isoformat(),
+            }
+            conn.execute("SELECT kestrel_agent.register_evidence(%s,%s)", (slug, Jsonb(item)))
+            return item["id"]
+
+        def queue(at_time=None):
+            return conn.execute(
+                "SELECT * FROM kestrel_agent.followup_queue(COALESCE(%s, statement_timestamp())) "
+                "WHERE event_slug IN (%s,%s)",
+                (at_time, slug, due),
+            ).fetchall()
+
+        register(event)
+        register({**event, "slug": due, "deadline": (now - timedelta(days=1)).isoformat()})
+        assert [(row["event_slug"], row["action"]) for row in queue()] == [
+            (due, "settlement_due"), (slug, "unforecasted"),
+        ]
+        evidence_id = add_evidence()
+        cutoff = conn.execute("SELECT clock_timestamp() AS t").fetchone()["t"]
+        blind_id = uuid4()
+        reviewed_id = uuid4()
+        blind = {
+            "id": str(blind_id), "stage": "blind", "mode": "live", "run_id": str(uuid4()),
+            "as_of": cutoff.isoformat(), "probability": 0.5, "method": "test/forecast-v2",
+            "rationale": "Fixture", "evidence_ids": [evidence_id],
+        }
+        seal = "SELECT kestrel_agent.seal_forecast(%s,%s)"
+        conn.execute(seal, (slug, Jsonb(blind)))
+        pending_at = conn.execute("SELECT clock_timestamp() AS t").fetchone()["t"]
+        assert queue()[-1]["action"] == "review_pending"
+        assert queue()[-1]["pending_blind_id"] == blind_id
+        reviewed = {**blind, "id": str(reviewed_id), "stage": "reviewed", "parent_id": str(blind_id)}
+        conn.execute(seal, (slug, Jsonb(reviewed)))
+        assert queue()[-1]["action"] == "watch"
+        assert queue()[-1]["reviewed_id"] == reviewed_id
+        assert queue()[-1]["reviewed_cutoff"] == cutoff
+        assert queue()[-1]["resolution_sources"] == event["resolution_sources"]
+        assert queue(pending_at)[-1]["action"] == "review_pending"
+        add_evidence()
+        assert queue()[-1]["action"] == "new_evidence"
+        assert queue()[-1]["newest_evidence_at"] > cutoff
+        before_resolution = conn.execute("SELECT clock_timestamp() AS t").fetchone()["t"]
+        result = {
+            "outcome": "yes", "source_url": "https://example.test/hardware",
+            "effective_at": cutoff.isoformat(), "rationale": "Fixture",
+        }
+        conn.execute("SELECT kestrel_agent.settle_event(%s,%s)", (slug, Jsonb(result)))
+        assert [row["event_slug"] for row in queue()] == [due]
+        assert queue(before_resolution)[-1]["action"] == "new_evidence"
+        for at_time, limit in [(now + timedelta(days=1), 10), (now, 0)]:
+            with pytest.raises(InvalidParameterValue), conn.transaction():
+                conn.execute("SELECT * FROM kestrel_agent.followup_queue(%s,%s)", (at_time, limit))
+
+
 @pytest.mark.parametrize(
     ("method", "related", "reason"),
     [
