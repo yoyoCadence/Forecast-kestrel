@@ -7,3 +7,24 @@
 | 2026-12-10 | [CTCI 9933](ctci-9933-2026-12-10.md) | 研究報告 |
 
 新增結算或機率更新時，以新紀錄連回原報告，保留初次封存的快照。市場比較依相同的合約、可查證的價格時點及實際結果，保留排除原因。
+
+## 重算 Polymarket 配對分數
+
+在 repo 根目錄執行以下指令。第二個 CSV 是逐題查證後另存的結算紀錄。省略它可檢查封存資料及待結算題數。
+
+```sh
+python -m kestrel.cohort_scoring docs/research/2026-12-11-polymarket-cohort-01.csv receipts.csv
+```
+
+結算 CSV 的欄名如下，每個合約限一列。結果尚待查證時省略該列。
+
+```csv
+contract_id,target,outcome,effective_at,verified_at,source_url,settlement_url,rationale
+```
+
+- `contract_id` 與 `target` 必須對應原始快照。`yes` 指原先預測的目標結果成立，例如 `Eagles` 勝出。`no` 指相反的有效結果。
+- `effective_at` 是依凍結規則最早已可知結果的時間，`verified_at` 是已核實結果及最終市場支付的時間。兩者均使用含時區的 ISO 8601。`source_url` 連至結果來源，`settlement_url` 連至可核對合約最終狀態的來源。`rationale` 記錄如何映射到目標結果和認定時間。
+- 使用 `void` 記錄無效或 50/50 結算。使用 `excluded` 記錄合約錯配或其他經查實的排除情形；只有 `excluded` 可留空 `effective_at`。兩者都保留來源及理由。
+- 計分器以三個估計都早於結果可知的題目為同一配對樣本。它核對封存報價中點與目標方向，並輸出盲估、自審、市場的 Brier score、Log Loss 及覆蓋數。市場 Brier 減去該方法的 Brier 是其相對市場改善量。
+
+回報時一併附上已配對數及待結算數。程式讀取操作者查證的結果與來源，計分屬於這批目的性樣本的描述統計。
