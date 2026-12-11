@@ -17,14 +17,18 @@ FORECAST_FIELDS = (
     "market_captured_at", "gamma_updated_at", "first_outcome", "first_bid", "first_ask",
     *(f"{arm}_probability" for arm in ARMS),
 )
+ASSET_FIELDS = (
+    "contract_id", "contract_url", "asset_class", "target", "strike", "observation_at",
+    "evidence_cutoff", "reviewed_at", "market_captured_at", "gamma_updated_at", "bid", "ask",
+    *(f"{arm}_probability" for arm in ARMS), "settlement_feed",
+)
 RECEIPT_FIELDS = (
     "contract_id", "target", "outcome", "effective_at", "verified_at",
     "source_url", "settlement_url", "rationale",
 )
 
 
-def read_rows(stream, fields, *, optional=()):
-    reader = csv.DictReader(stream)
+def read_rows(reader, fields, *, optional=()):
     header = reader.fieldnames or []
     if len(header) != len(fields) or set(header) != set(fields):
         raise ValueError(f"Expected CSV fields: {', '.join(fields)}")
@@ -63,6 +67,31 @@ def https_url(value):
     parsed = urlsplit(value)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None:
         raise ValueError("Evidence links must be HTTPS URLs without credentials")
+
+
+def read_forecasts(stream):
+    reader = csv.DictReader(stream)
+    if set(reader.fieldnames or []) != set(ASSET_FIELDS):
+        return read_rows(reader, FORECAST_FIELDS)
+
+    rows = read_rows(reader, ASSET_FIELDS)
+    for key, row in rows.items():
+        try:
+            if row["target"] != "Yes":
+                raise ValueError("The asset archive uses the first-outcome Yes quote")
+            https_url(row["settlement_feed"])
+            strike = Decimal(row["strike"])
+            if not strike.is_finite() or strike <= 0:
+                raise ValueError("Strike must be positive and finite")
+            if timestamp(row["market_captured_at"]) >= timestamp(row["observation_at"]):
+                raise ValueError("Market observation must precede the price fixing")
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError(f"Contract {key}: {exc}") from exc
+        row.update(
+            category=row["asset_class"], review_sealed_at=row["reviewed_at"], first_outcome="Yes",
+            first_bid=row["bid"], first_ask=row["ask"],
+        )
+    return rows
 
 
 def score_contract(row, receipt):
@@ -104,6 +133,8 @@ def score_contract(row, receipt):
     result.update(receipt=receipt, status=outcome)
     if outcome in ("void", "excluded"):
         return result
+    if "observation_at" in row and effective < timestamp(row["observation_at"]):
+        raise ValueError("Binary outcome predates the price fixing")
     if effective <= captured:
         result["status"] = "late_observation"
         return result
@@ -116,20 +147,7 @@ def score_contract(row, receipt):
     return result
 
 
-def build_report(forecast_csv, settlement_csv=None):
-    forecasts = read_rows(forecast_csv, FORECAST_FIELDS)
-    receipts = (
-        read_rows(settlement_csv, RECEIPT_FIELDS, optional=("effective_at",))
-        if settlement_csv is not None else {}
-    )
-    if unknown := receipts.keys() - forecasts.keys():
-        raise ValueError(f"Settlement has unknown contracts: {', '.join(sorted(unknown))}")
-    results = []
-    for key, row in forecasts.items():
-        try:
-            results.append(score_contract(row, receipts.get(key)))
-        except ValueError as exc:
-            raise ValueError(f"Contract {key}: {exc}") from exc
+def summarize(results):
     coverage = Counter({key: 0 for key in (
         "pending", "matched", "void", "excluded", "late_observation",
     )})
@@ -143,7 +161,31 @@ def build_report(forecast_csv, settlement_csv=None):
     if matched:
         for stats in summary.values():
             stats["brier_gain_vs_market"] = summary["market"]["brier"] - stats["brier"]
-    return {"coverage": dict(coverage), "summary": summary, "contracts": results}
+    return {"coverage": dict(coverage), "summary": summary}
+
+
+def build_report(forecast_csv, settlement_csv=None):
+    forecasts = read_forecasts(forecast_csv)
+    receipts = (
+        read_rows(csv.DictReader(settlement_csv), RECEIPT_FIELDS, optional=("effective_at",))
+        if settlement_csv is not None else {}
+    )
+    if unknown := receipts.keys() - forecasts.keys():
+        raise ValueError(f"Settlement has unknown contracts: {', '.join(sorted(unknown))}")
+    results = []
+    by_category = {}
+    for key, row in forecasts.items():
+        try:
+            result = score_contract(row, receipts.get(key))
+        except ValueError as exc:
+            raise ValueError(f"Contract {key}: {exc}") from exc
+        results.append(result)
+        by_category.setdefault(row["category"], []).append(result)
+    return {
+        **summarize(results),
+        "categories": {category: summarize(rows) for category, rows in by_category.items()},
+        "contracts": results,
+    }
 
 
 def main():
