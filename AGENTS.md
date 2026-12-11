@@ -84,6 +84,7 @@ binary corrections into a distribution without checking coherence.
 If the operator has provisioned a private Kestrel PostgreSQL database, discover it using
 the authenticated connector and read [the direct ledger protocol](docs/agent-ledger.md).
 This is the preferred route when the user asks ChatGPT itself to forecast and save it.
+For follow-up work, read the private `kestrel_agent.followup_queue()` when available.
 Register event and evidence, read the database cutoff, seal blind **before** review,
 seal reviewed, then export the exact calibration packet and run the canonical portable
 Python adapter. Save the genuine report, including rejected gates. Do not publish

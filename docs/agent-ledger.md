@@ -73,6 +73,28 @@ tables, record formats and migration runner.
    agent_calibration_audits in the private database. Use the server's evaluation
    tools or export eligible observations to Python. No market quote required.
 
+### Follow-up queue
+
+After migration 008, call `SELECT * FROM kestrel_agent.followup_queue()` in the
+private database. It lists unresolved events by priority, then by deadline. It
+returns the settlement sources, latest reviewed cutoff, pending blind ID and
+most recent available evidence ingestion time. The queue uses ledger visibility
+at the requested time. Pass an earlier aware timestamp and a limit (1–200) to
+inspect an earlier queue. Forecasts and resolutions become visible when sealed
+or recorded. A resolution recorded later never changes an earlier queue view.
+
+| Action | Operator step |
+| --- | --- |
+| `settlement_due` | Check the registered sources against the rules. Record a verified Yes, No, or void. |
+| `review_pending` | Review the sealed blind round using its cutoff and evidence. |
+| `unforecasted` | Research the event and seal its first live round. |
+| `new_evidence` | Check whether evidence registered since the latest review warrants a new round. |
+| `watch` | Check the registered sources for new evidence or a qualifying early Yes. |
+
+The queue is read-only. It signals newly registered evidence even when the
+source was published before the last review. An entry due for settlement can
+still require research. Follow the event rules and preserve all earlier rounds.
+
 Do not silently substitute direct INSERT/UPDATE for the validated entry points.
 Use parameter binding where available; otherwise use a unique safe SQL
 dollar-quote delimiter not contained in the payload. Never interpolate untrusted
