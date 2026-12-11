@@ -28,3 +28,11 @@ contract_id,target,outcome,effective_at,verified_at,source_url,settlement_url,ra
 - 計分器以三個估計都早於結果可知的題目為同一配對樣本。它核對封存報價中點與目標方向，並輸出盲估、自審、市場的 Brier score、Log Loss 及覆蓋數。市場 Brier 減去該方法的 Brier 是其相對市場改善量。
 
 回報時一併附上已配對數及待結算數。程式讀取操作者查證的結果與來源，計分屬於這批目的性樣本的描述統計。
+
+在填寫結算紀錄前，可用以下指令查核 Gamma 的合約 ID、結果標籤及市場支付。加入可重複的 `--contract-id` 可限縮查詢範圍。
+
+```sh
+python -m kestrel.cohort_market_check docs/research/2026-12-11-polymarket-cohort-01.csv
+```
+
+輸出保留合約原文、目標、查核時間、支付及 Gamma 來源。`binary_payout` 與 `split_payout` 提供市場結果。`provider_pending`、`provider_unavailable` 和 `requires_review` 需留待後續核對。填寫結算紀錄前，仍須比對封存規則及實際結果來源，並獨立確認最早可知時間。`provider_closed_at` 是平台關閉紀錄。[Polymarket Gamma API](https://docs.polymarket.com/api-reference/markets/get-market-by-id) · [Polymarket 結算規則](https://docs.polymarket.com/concepts/resolution)
