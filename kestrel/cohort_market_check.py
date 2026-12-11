@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 from .cohort_scoring import read_forecasts
 from .ledger import LedgerError
 from .markets import GAMMA, Polymarket, array, market_slug, parse_provider_close
+from .price_fixing import compare_fixing, observe_binance_fixing
 
 
 def check_contract(provider, row):
@@ -69,10 +70,25 @@ def check_contract(provider, row):
     return dict(result, status="requires_review", reason="Final payout is neither binary nor 50/50")
 
 
+def check_cohort(provider, rows, selected, *, verify_binance=False):
+    results = []
+    for key, row in rows.items():
+        if key not in selected:
+            continue
+        result = check_contract(provider, row)
+        if verify_binance and row["category"] == "crypto-spot" and "settlement_feed" in row:
+            observation = observe_binance_fixing(provider.http, row, now=datetime.now(UTC))
+            result["price_fixing"] = compare_fixing(result.get("market_outcome"), observation)
+        results.append(result)
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("forecast_csv", type=argparse.FileType("r", encoding="utf-8"))
     parser.add_argument("--contract-id", action="append", help="Check one archived ID; repeatable")
+    parser.add_argument("--verify-binance", action="store_true",
+                        help="Cross-check final Binance minute candles in the asset archive")
     args = parser.parse_args()
     try:
         rows = read_forecasts(args.forecast_csv)
@@ -81,7 +97,7 @@ def main():
             raise ValueError(f"Unknown contract IDs: {', '.join(sorted(unknown))}")
         provider = Polymarket()
         try:
-            result = [check_contract(provider, row) for key, row in rows.items() if key in selected]
+            result = check_cohort(provider, rows, selected, verify_binance=args.verify_binance)
         finally:
             provider.http.close()
     except (LedgerError, ValueError) as exc:
