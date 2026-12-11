@@ -39,3 +39,5 @@ python -m kestrel.cohort_market_check docs/research/2026-12-11-polymarket-cohort
 輸出保留合約原文、目標、查核時間、支付及 Gamma 來源。`binary_payout` 與 `split_payout` 提供市場結果。`provider_pending`、`provider_unavailable` 和 `requires_review` 需留待後續核對。填寫結算紀錄前，仍須比對封存規則及實際結果來源，並獨立確認最早可知時間。`provider_closed_at` 是平台關閉紀錄。[Polymarket Gamma API](https://docs.polymarket.com/api-reference/markets/get-market-by-id) · [Polymarket 結算規則](https://docs.polymarket.com/concepts/resolution)
 
 美股與加密幣價格樣本可直接傳入兩個指令，使用 `docs/research/2026-12-11-equity-crypto-price-cohort.csv`。計分輸出按 `equities` 和 `crypto-spot` 分組，保留股票與幣價各自的覆蓋數及誤差。只有在指定價格觀測時間到達後才接受二元結果。價格落在門檻、指定資料源缺失及其他特殊情況仍依各份合約的原始規則判定；同類資產的誤差可能相關。
+
+為價格樣本加上 `--verify-binance`，可在時間到達後取得 ETH、SOL 指定幣對的 Binance Spot 一分鐘收盤。例行核對保留原始收盤字串、完整查詢網址、合約觀測時點及與市場支付的一致性。精確等於門檻判為 No。若兩邊不同，先回查原始規則與最終支付，再考慮是否納入計分。股票仍依合約指定的 Pyth 來源與備用規則確認。[Binance Spot K 線規格](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints)
