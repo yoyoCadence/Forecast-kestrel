@@ -11,13 +11,16 @@ ARCHIVE = (
 )
 
 
-def report(*items):
+ASSETS = ARCHIVE.with_name("2026-12-11-equity-crypto-price-cohort.csv")
+
+
+def report(*items, archive=ARCHIVE):
     stream = StringIO()
     writer = csv.DictWriter(stream, fieldnames=RECEIPT_FIELDS)
     writer.writeheader()
     writer.writerows(items)
     stream.seek(0)
-    with ARCHIVE.open() as forecasts:
+    with archive.open() as forecasts:
         return build_report(forecasts, stream)
 
 
@@ -72,3 +75,32 @@ def test_mismatched_or_unverifiable_receipts_fail(overrides, message):
 def test_duplicate_receipts_fail():
     with pytest.raises(ValueError, match="Duplicate contract ID"):
         report(receipt(), receipt(outcome="no"))
+
+
+def asset_receipt(**overrides):
+    return receipt(**{
+        "contract_id": "7722356",
+        "target": "Yes",
+        "outcome": "no",
+        "effective_at": "2026-12-11T21:00:00Z",
+        "verified_at": "2026-12-11T22:00:00Z",
+        "source_url": "https://pythdata.app/explore/Equity.US.NVDA%2FUSD",
+        "settlement_url": "https://gamma-api.polymarket.com/markets/7722356",
+        **overrides,
+    })
+
+
+def test_asset_archive_is_read_directly_and_groups_coverage_and_scores():
+    result = report(asset_receipt(), archive=ASSETS)
+    equity = result["categories"]["equities"]
+    crypto = result["categories"]["crypto-spot"]
+    assert equity["coverage"]["matched"] == equity["coverage"]["pending"] == 1
+    assert equity["summary"]["market"]["brier"] == pytest.approx(0.39 ** 2)
+    assert crypto["coverage"]["pending"] == 2
+    assert crypto["summary"]["reviewed"]["brier"] is None
+    assert result["contracts"][0]["observation_at"] == "2026-12-11T21:00:00Z"
+
+
+def test_price_threshold_cannot_be_scored_before_fixing():
+    with pytest.raises(ValueError, match="predates the price fixing"):
+        report(asset_receipt(effective_at="2026-12-11T20:59:59Z"), archive=ASSETS)

@@ -6,7 +6,7 @@ import re
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
-from .cohort_scoring import FORECAST_FIELDS, read_rows
+from .cohort_scoring import read_forecasts
 from .ledger import LedgerError
 from .markets import GAMMA, Polymarket, array, market_slug, parse_provider_close
 
@@ -75,7 +75,7 @@ def main():
     parser.add_argument("--contract-id", action="append", help="Check one archived ID; repeatable")
     args = parser.parse_args()
     try:
-        rows = read_rows(args.forecast_csv, FORECAST_FIELDS)
+        rows = read_forecasts(args.forecast_csv)
         selected = set(args.contract_id or rows)
         if unknown := selected - rows.keys():
             raise ValueError(f"Unknown contract IDs: {', '.join(sorted(unknown))}")
