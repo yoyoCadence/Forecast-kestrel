@@ -1,3 +1,4 @@
+import hashlib
 import random
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
@@ -7,7 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
-from pydantic import Field, model_validator
+from pydantic import Field, HttpUrl, StringConstraints, model_validator
 
 from .calibration import LOG_LOSS_EPSILON, binary_losses
 from .ledger import require, saved, unpack
@@ -20,12 +21,34 @@ class ExperimentArm(Input):
     protocol: ShortText
 
 
+class SelectionPolicy(Input):
+    universe_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    universe_source: HttpUrl
+    max_per_category: int = Field(ge=1, le=100)
+    markets_only: bool = False
+
+
+class CandidateUniverse(Input):
+    candidates: list[Slug] = Field(min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_unique(self):
+        if len(set(self.candidates)) != len(self.candidates):
+            raise ValueError("Candidate event slugs must be unique")
+        return self
+
+    def fingerprint(self):
+        body = "\n".join(sorted(self.candidates)) + "\n"
+        return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
 class ExperimentSpec(Input):
     arms: list[ExperimentArm] = Field(min_length=2, max_length=8)
     control: Slug
     shared_constraints: Note
     horizon_hours: int = Field(default=168, ge=1, le=8760)
     window_hours: int = Field(default=24, ge=1, le=168)
+    selection: SelectionPolicy | None = None
 
     @model_validator(mode="after")
     def validate_arms(self):
@@ -90,6 +113,61 @@ class Experiments:
             ).fetchone()
             return unpack(row) if row else saved(self.experiment_row(conn, slug), payload).data
 
+    def select(self, trial, universe):
+        fingerprint = universe.fingerprint()
+        with self.ledger.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM experiments WHERE slug = %s FOR UPDATE", (trial,)
+            ).fetchone()
+            require(row is not None, "Experiment not found", 404)
+            experiment = ExperimentSpec.model_validate(row["payload"])
+            policy = experiment.selection
+            require(policy is not None, "Trial has no preregistered selection policy", 409)
+            require(
+                fingerprint == policy.universe_sha256, "Candidate universe does not match hash", 409
+            )
+            existing = self.selection_row(conn, trial)
+            if existing:
+                return unpack(existing)
+
+            now = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
+            rows = conn.execute(
+                """SELECT e.slug, e.payload, r.event_slug IS NOT NULL AS resolved
+                     FROM events e LEFT JOIN resolutions r
+                       ON r.event_slug = e.slug AND r.recorded_at <= %s
+                    WHERE e.slug = ANY(%s) AND e.created_at <= %s""",
+                (now, universe.candidates, now),
+            ).fetchall()
+            payload = {
+                "universe_sha256": fingerprint,
+                "cutoff": now.isoformat(),
+                "decisions": select_candidates(
+                    universe.candidates,
+                    rows,
+                    policy,
+                    now + timedelta(hours=experiment.horizon_hours),
+                ),
+            }
+            return unpack(
+                conn.execute(
+                    """INSERT INTO experiment_selections (experiment_slug, payload) VALUES (%s, %s)
+                   RETURNING *""",
+                    (trial, Jsonb(payload)),
+                ).fetchone()
+            )
+
+    @staticmethod
+    def selection_row(conn, trial):
+        return conn.execute(
+            "SELECT * FROM experiment_selections WHERE experiment_slug = %s", (trial,)
+        ).fetchone()
+
+    def selection(self, trial):
+        with self.ledger.connect() as conn:
+            row = self.selection_row(conn, trial)
+            require(row is not None, "Candidate selection is not sealed", 404)
+            return unpack(row)
+
     def enroll(self, trial, slug, spec):
         payload = spec.model_dump(mode="json")
         with self.ledger.connect() as conn:
@@ -107,6 +185,17 @@ class Experiments:
                     409,
                 )
                 return unpack(row)
+            if experiment.selection:
+                selection = self.selection_row(conn, trial)
+                require(selection is not None, "Seal the candidate selection before enrolling", 409)
+                require(
+                    any(
+                        item["slug"] == slug and item["decision"] == "selected"
+                        for item in selection["payload"]["decisions"]
+                    ),
+                    "Event is outside the sealed selection",
+                    409,
+                )
             self.ledger.require_open(conn, slug)
             now = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
             seal_by = datetime.fromisoformat(event["deadline"]) - timedelta(
@@ -200,6 +289,45 @@ class Experiments:
                 (trial,),
             ).fetchall()
         return {"experiment": experiment, **summarize(experiment, rows)}
+
+
+def select_candidates(candidates, rows, policy, must_end_after):
+    ranked = sorted(
+        rows,
+        key=lambda row: (
+            row["payload"]["category"],
+            datetime.fromisoformat(row["payload"]["deadline"]),
+            row["slug"],
+        ),
+    )
+    groups = set()
+    counts = Counter()
+    decisions = {}
+    for row in ranked:
+        event = row["payload"]
+        category, group = event["category"], event["group"]
+        reason = "selected"
+        if row["resolved"]:
+            reason = "already_resolved"
+        elif datetime.fromisoformat(event["deadline"]) <= must_end_after:
+            reason = "sealing_deadline_passed"
+        elif policy.markets_only and not all(
+            event.get(key)
+            for key in ("market_url", "market_condition_id", "market_yes_token", "market_no_token")
+        ):
+            reason = "not_imported_market"
+        elif group in groups:
+            reason = "related_event_group"
+        elif counts[category] >= policy.max_per_category:
+            reason = "category_limit"
+        else:
+            groups.add(group)
+            counts[category] += 1
+        decisions[row["slug"]] = {"slug": row["slug"], "category": category, "decision": reason}
+    return [
+        decisions.get(slug, {"slug": slug, "category": None, "decision": "unregistered"})
+        for slug in sorted(candidates)
+    ]
 
 
 def summarize(experiment, rows):

@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from kestrel.api import create_app
+from kestrel.experiments import CandidateUniverse
 
 
 @pytest.fixture
@@ -19,7 +20,7 @@ def client():
         yield http
 
 
-def trial(client, *, reviewed=False):
+def trial(client, *, reviewed=False, selection=None):
     path = f"/v1/experiments/trial-{uuid4()}"
     spec = {
         "control": "native",
@@ -33,6 +34,8 @@ def trial(client, *, reviewed=False):
     }
     if reviewed:
         spec["arms"].append({"name": "reviewed", "model": "fixture-1", "protocol": "review-v1"})
+    if selection:
+        spec["selection"] = selection
     assert client.put(path, json=spec).status_code == 200
     assert client.put(path, json={**spec, "window_hours": 3}).status_code == 200
     assert client.put(path, json={**spec, "horizon_hours": 2}).status_code == 409
@@ -185,6 +188,45 @@ def test_experiment_refuses_enrollment_outside_the_preregistered_window(client):
     for hours in (0.5, 5):
         slug = event(client, hours=hours)
         assert client.put(f"{base}/events/{slug}", json={}).status_code == 409
+
+
+def test_candidate_universe_is_precommitted_and_exclusions_are_frozen(client):
+    group = f"related-{uuid4()}"
+    selected = event(client, group=group, hours=1.5)
+    related = event(client, group=group, hours=2)
+    surplus = event(client, hours=3)
+    too_late = event(client, hours=0.5)
+    resolved = event(client, hours=4)
+    settle(client, resolved)
+    missing = f"missing-{uuid4()}"
+    candidates = [surplus, related, missing, resolved, selected, too_late]
+    digest = CandidateUniverse(candidates=candidates).fingerprint()
+    base = trial(
+        client,
+        selection={
+            "universe_sha256": digest,
+            "universe_source": "https://example.com/candidate-snapshot",
+            "max_per_category": 1,
+        },
+    )
+    path = base + "/selection"
+    assert client.put(f"{base}/events/{selected}", json={}).status_code == 409
+    assert client.put(path, json={"candidates": [selected]}).status_code == 409
+    result = client.put(path, json={"candidates": candidates})
+    assert result.is_success, result.text
+    assert {row["slug"]: row["decision"] for row in result.json()["decisions"]} == {
+        selected: "selected",
+        related: "related_event_group",
+        surplus: "category_limit",
+        missing: "unregistered",
+        resolved: "already_resolved",
+        too_late: "sealing_deadline_passed",
+    }
+    assert client.put(f"{base}/events/{surplus}", json={}).status_code == 409
+    assert client.put(f"{base}/events/{selected}", json={}).status_code == 200
+    settle(client, selected)
+    assert client.put(path, json={"candidates": candidates[::-1]}).json() == result.json()
+    assert client.get(path).json() == result.json()
 
 
 def test_experiment_dashboard_lists_trials_with_coverage_and_protocol(client):

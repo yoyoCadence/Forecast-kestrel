@@ -78,3 +78,22 @@ leaves an incomplete pairing. Retry with the same evidence IDs to retain and ski
 sealed arms. The report uses group-weighted Brier and Log Loss, counts exclusions, and
 compares all arms to the native model. Review the matched report before choosing a default,
 and evaluate any chosen change on a fresh prospective cohort.
+
+## Freeze candidate selection
+
+Capture a candidate universe before model or market calls. Save JSON such as
+`{"candidates":["example-event-a","example-event-b"]}` and retain the source export
+or the exact query and snapshot time. Register with `--universe universe.json
+--universe-source <URL> --category-limit 10`, then run
+`python -m kestrel.experiment_runner select your-trial universe.json`. The API accepts
+the same object at `PUT /v1/experiments/{trial}/selection` and exposes the record
+at the corresponding GET path. API-only registrations precommit the SHA-256 of
+sorted newline-delimited candidate slugs including the final newline.
+
+Selection excludes missing events, resolved events, passed sealing deadlines,
+and unimported markets when required. In category, deadline, and slug order it
+accepts at most one eligible event per group and applies the category limit.
+It records a decision for every supplied candidate. A retry returns the original
+list even after conditions change. Selected events still need to meet the usual
+enrollment window and evidence requirements. The operator controls completeness
+of the source export; the hash verifies the supplied universe.
