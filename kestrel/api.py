@@ -19,7 +19,7 @@ from .experiments import (
     SealedPrediction,
 )
 from .learning import calibrate_review
-from .ledger import Ledger, LedgerError, Saved, bayes, require, score
+from .ledger import Ledger, LedgerError, Saved, bayes, require, score, unpack
 from .markets import Polymarket
 from .models import (
     BayesUpdate,
@@ -33,6 +33,7 @@ from .models import (
     ReplayMarket,
     Resolution,
     Slug,
+    outcome_known_at,
 )
 from .predictor import OpenAIPredictor
 from .questions import QuestionResearch
@@ -258,8 +259,8 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
         resolution = ledger.timeline(slug)["resolution"]
         if resolution:
             require(
-                quote.observed_at < datetime.fromisoformat(resolution["effective_at"]),
-                "The order book was observed after this outcome became effective",
+                quote.observed_at < outcome_known_at(resolution),
+                "The order book was observed after this outcome became known",
                 409,
             )
         return paper_fill(
@@ -320,6 +321,28 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
     @app.get("/v1/experiments/{trial}/report", dependencies=secured)
     def experiment_report(trial: Slug):
         return experiments.report(trial)
+
+    @app.get("/v1/followup-runs", dependencies=secured)
+    def followup_runs(limit: int = Query(30, ge=1, le=100)):
+        with ledger.connect() as conn:
+            return conn.execute(
+                """SELECT * FROM kestrel_agent.followup_history
+                   ORDER BY started_at DESC, id LIMIT %s""", (limit,)
+            ).fetchall()
+
+    @app.get("/v1/followup-runs/{run_id}", dependencies=secured)
+    def followup_run(run_id: UUID):
+        with ledger.connect() as conn:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            row = conn.execute(
+                "SELECT * FROM kestrel_agent.followup_history WHERE id = %s", (run_id,)
+            ).fetchone()
+            require(row is not None, "Follow-up run not found", 404)
+            receipts = conn.execute(
+                """SELECT * FROM kestrel_agent.followup_checks WHERE run_id = %s
+                   ORDER BY recorded_at, event_slug""", (run_id,)
+            ).fetchall()
+            return {**row, "checks": [unpack(item) for item in receipts]}
 
     mount_dashboard(app, ledger, token, questions, settlements, experiments)
     return app

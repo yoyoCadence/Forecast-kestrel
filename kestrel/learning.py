@@ -4,7 +4,7 @@ from datetime import datetime
 from uuid import UUID, uuid5
 
 from .calibration import VERSION, Observation, calibrate, horizon_bucket
-from .models import Forecast
+from .models import Forecast, outcome_known_at
 
 
 def calibrate_review(ledger, event, parent):
@@ -53,7 +53,7 @@ def calibrate_review(ledger, event, parent):
         observations.append(Observation(
             group=row["event"]["group"], forecast_id=str(row["id"]), as_of=as_of,
             forecast_recorded=row["forecast_recorded"],
-            resolved_at=datetime.fromisoformat(row["resolution"]["effective_at"]),
+            resolved_at=outcome_known_at(row["resolution"]),
             resolution_recorded=row["resolution_recorded"],
             probability=row["forecast"]["probability"],
             outcome=int(row["resolution"]["outcome"] == "yes"),

@@ -2,6 +2,7 @@ import argparse
 import logging
 import os
 import time
+from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
@@ -78,9 +79,41 @@ class SettlementQueue:
                 outcome=check["outcome"],
                 source_url=spec.source_url or event.market_url,
                 effective_at=spec.effective_at,
+                observed_at=spec.observed_at,
                 rationale=spec.rationale,
             ),
         )
+
+    def check_round(self, limit):
+        events = self.list(limit=limit, markets_only=True)
+        run = uuid4()
+        with self.ledger.connect() as conn:
+            conn.execute(
+                "SELECT kestrel_agent.start_followup(%s, 'market-worker', %s)",
+                (run, [event["slug"] for event in events]),
+            )
+        for event in events:
+            slug = event["slug"]
+            result = self.check(slug)
+            receipt = {
+                "status": {
+                    "provider_pending": "no_change",
+                    "provider_unavailable": "source_unavailable",
+                    "requires_review": "requires_review",
+                    "verified": "requires_review",
+                }[result["status"]],
+                "sources": [event["market_url"]],
+                "note": result["reason"],
+            }
+            with self.ledger.connect() as conn:
+                conn.execute(
+                    "SELECT kestrel_agent.record_followup(%s, %s, %s)",
+                    (run, slug, Jsonb(receipt)),
+                )
+            LOG.info("%s: %s", slug, result["status"])
+        with self.ledger.connect() as conn:
+            conn.execute("SELECT kestrel_agent.finish_followup(%s)", (run,))
+        return run
 
 
 def main():
@@ -104,9 +137,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
         while True:
-            for event in queue.list(limit=args.limit, markets_only=True):
-                result = queue.check(event["slug"])
-                LOG.info("%s: %s", event["slug"], result["status"])
+            queue.check_round(args.limit)
             if not args.interval:
                 break
             time.sleep(args.interval)

@@ -136,3 +136,27 @@ The direct path supports custom binary events, blind/reviewed rounds and
 canonical calibration. Use the existing API for market imports and Bayesian
 updates until their direct connector counterparts are validated. Multi-deadline
 questions must retain coherent raw distributions unless jointly validated.
+
+### Scheduled follow-up receipts
+
+When running the queue on a schedule, generate a stable UUID for the pass and call
+`kestrel_agent.start_followup(run_uuid, 'daily', planned_slugs)` before fetching sources.
+Use a list of up to 200 known event slugs, even when the plan is empty. Record one receipt
+per checked event with `kestrel_agent.record_followup(run_uuid, slug, receipt_json)`.
+Supply `status`, a list of attempted URL `sources`, and a short `note`. Statuses are
+`no_change`, `evidence_found`, `settled`, `requires_review`, `source_unavailable`,
+and `skipped`. A settled receipt requires an existing resolution. Use the same
+plan and receipt for an identical retry.
+
+Call `kestrel_agent.finish_followup(run_uuid)` after the pass. Read the private
+`kestrel_agent.followup_history` view or authenticated `GET /v1/followup-runs` and
+`GET /v1/followup-runs/{run_id}` to see interrupted or partial passes, events
+overdue at start, and receipts with unavailable sources. A provider failure remains
+separate from an unchanged event.
+
+If a reliably timestamped outcome precedes the rules' adjudication cutoff, supply
+its optional `observed_at` along with `effective_at` when settling. Use the earliest
+verified public observation, cite the source, and keep the normal Yes and No deadline
+checks on `effective_at`. Live scores, market comparisons, and calibration use
+`observed_at` when present and fall back to `effective_at` for earlier records.
+The ledger independently timestamps the write as `recorded_at`.

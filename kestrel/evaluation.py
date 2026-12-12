@@ -2,7 +2,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from statistics import fmean
 
-from .models import MarketQuote, PaperSpec
+from .models import MarketQuote, PaperSpec, outcome_known_at
 
 COMPARED_STAGES = ("blind", "reviewed", "combined")
 
@@ -31,7 +31,7 @@ def evaluate(ledger, mode, horizon_hours, window_hours):
             continue
         as_of = datetime.fromisoformat(forecast["as_of"])
         deadline = datetime.fromisoformat(row["event"]["deadline"])
-        outcome_at = datetime.fromisoformat(row["resolution"]["effective_at"])
+        outcome_at = outcome_known_at(row["resolution"])
         cutoff = deadline - timedelta(hours=horizon_hours)
         if outcome_at <= cutoff or not cutoff - timedelta(hours=window_hours) <= as_of <= cutoff:
             continue
@@ -172,7 +172,7 @@ def evaluate_learning(rows, mode, horizon_hours, window_hours):
         forecast = row["forecast"]
         as_of = datetime.fromisoformat(forecast["as_of"])
         cutoff = datetime.fromisoformat(row["event"]["deadline"]) - timedelta(hours=horizon_hours)
-        effective_at = datetime.fromisoformat(row["resolution"]["effective_at"])
+        effective_at = outcome_known_at(row["resolution"])
         if not cutoff - timedelta(hours=window_hours) <= as_of <= cutoff < effective_at:
             continue
         if not as_of <= row["recorded_at"] <= cutoff:
