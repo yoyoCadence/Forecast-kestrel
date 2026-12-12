@@ -40,6 +40,12 @@ for paired Brier and Log Loss gains when at least two groups are available.
 Each draw resamples entire event groups, keeping each arm and control paired.
 Small or related samples can leave these intervals unstable.
 
+The report also compares each pair of non-control arms on that same fully matched
+sample. For example, compare the reviewed arm directly against blind and read its
+paired interval for the review effect. The `awaiting_forecasts` list shows which
+arms remain missing on unsettled events and their sealing deadlines without
+revealing any arm probabilities. Unsettled events with every arm sealed remain pending.
+
 ## Run a matched trial without hosting the API
 
 Set `KESTREL_DATABASE_URL` to the private ledger. Register the model identifier returned

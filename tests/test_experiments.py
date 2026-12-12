@@ -19,7 +19,7 @@ def client():
         yield http
 
 
-def trial(client):
+def trial(client, *, reviewed=False):
     path = f"/v1/experiments/trial-{uuid4()}"
     spec = {
         "control": "native",
@@ -31,6 +31,8 @@ def trial(client):
             {"name": "adaptive", "model": "fixture-1", "protocol": "forecast-v2"},
         ],
     }
+    if reviewed:
+        spec["arms"].append({"name": "reviewed", "model": "fixture-1", "protocol": "review-v1"})
     assert client.put(path, json=spec).status_code == 200
     assert client.put(path, json={**spec, "window_hours": 3}).status_code == 200
     assert client.put(path, json={**spec, "horizon_hours": 2}).status_code == 409
@@ -105,11 +107,26 @@ def test_preregistration_freezes_evidence_without_revealing_arms(client):
     assert forecast(client, path, "native", 0.45, "first").status_code == 200
     assert forecast(client, path, "native", 0.55, "first").status_code == 409
     assert client.get(path).json() == packet.json()
-    assert client.get(base + "/report").json()["coverage"]["pending"] == 1
+    report = client.get(base + "/report").json()
+    assert report["coverage"]["pending"] == 1
+    assert report["awaiting_forecasts"] == [
+        {
+            "event_slug": slug,
+            "seal_by": packet.json()["seal_by"],
+            "missing_arms": ["adaptive"],
+        }
+    ]
+    assert report["comparisons"] == []
+    client.post("/dashboard/login", data={"token": "test-token"})
+    page = client.get("/dashboard/experiments/" + base.rsplit("/", 1)[-1])
+    assert "Awaiting forecasts" in page.text and slug in page.text
+    assert forecast(client, path, "adaptive", 0.7, "second").status_code == 200
+    report = client.get(base + "/report").json()
+    assert report["coverage"]["pending"] == 1 and report["awaiting_forecasts"] == []
 
 
 def test_group_weighted_scoring_requires_all_arms_before_the_outcome(client):
-    base = trial(client)
+    base = trial(client, reviewed=True)
     shared_group = f"group-{uuid4()}"
     for group, control, adaptive in [
         (shared_group, 0.5, 0.9),
@@ -121,6 +138,7 @@ def test_group_weighted_scoring_requires_all_arms_before_the_outcome(client):
         assert client.put(path, json={}).status_code == 200
         assert forecast(client, path, "native", control).status_code == 200
         assert forecast(client, path, "adaptive", adaptive, cost_usd=0.02).status_code == 200
+        assert forecast(client, path, "reviewed", 0.7).status_code == 200
         settle(client, slug)
 
     late_slug = event(client)
@@ -140,7 +158,7 @@ def test_group_weighted_scoring_requires_all_arms_before_the_outcome(client):
         "incomplete": 1,
         "matched": 3,
     }
-    control, adaptive = report["results"]
+    control, adaptive, reviewed = report["results"]
     assert control["brier"] == pytest.approx(0.25)
     assert adaptive["brier"] == pytest.approx(((0.01 + 0.04) / 2 + 0.16) / 2)
     assert adaptive["groups"] == 2
@@ -150,6 +168,16 @@ def test_group_weighted_scoring_requires_all_arms_before_the_outcome(client):
     assert control["gain_intervals_95"] is None
     assert adaptive["mean_cost_usd"] == 0.02
     assert control["mean_cost_usd"] is None
+    (comparison,) = report["comparisons"]
+    assert (comparison["baseline_arm"], comparison["arm"]) == ("adaptive", "reviewed")
+    assert comparison["groups"] == 2
+    assert comparison["brier_gain"] == pytest.approx(0.0025)
+    assert comparison["log_loss_gain"] == pytest.approx(adaptive["log_loss"] - reviewed["log_loss"])
+    assert comparison["gain_intervals_95"]["brier"] == pytest.approx([-0.065, 0.07])
+    assert report["awaiting_forecasts"] == []
+    client.post("/dashboard/login", data={"token": "test-token"})
+    page = client.get("/dashboard/experiments/" + base.rsplit("/", 1)[-1])
+    assert "Direct arm comparisons" in page.text and "+0.0025" in page.text
 
 
 def test_experiment_refuses_enrollment_outside_the_preregistered_window(client):
