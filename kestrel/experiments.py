@@ -12,7 +12,7 @@ from pydantic import Field, HttpUrl, StringConstraints, model_validator
 
 from .calibration import LOG_LOSS_EPSILON, binary_losses
 from .ledger import require, saved, unpack
-from .models import Input, Note, Probability, ShortText, Slug
+from .models import Input, Note, Probability, ShortText, Slug, outcome_known_at
 
 
 class ExperimentArm(Input):
@@ -356,7 +356,7 @@ def summarize(experiment, rows):
         if resolution["outcome"] == "void":
             coverage["void"] += 1
             continue
-        effective = datetime.fromisoformat(resolution["effective_at"])
+        effective = outcome_known_at(resolution)
         eligible = {
             row["arm"]: row["prediction"]
             for row in event

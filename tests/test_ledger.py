@@ -184,3 +184,66 @@ def test_dashboard_requires_login_and_escapes_user_data(client):
     assert client.get("/dashboard/evaluation?mode=replay").is_success
     client.post("/dashboard/logout")
     assert client.get(path, follow_redirects=False).status_code == 303
+
+
+def test_settlement_uses_earliest_observation_for_scoring(client):
+    event = event_payload()
+    known = datetime.now(UTC) - timedelta(minutes=1)
+    event["deadline"] = (datetime.now(UTC) + timedelta(minutes=2)).isoformat()
+    assert client.post("/v1/events", json=event).status_code == 201
+    path = "/v1/events/" + event["slug"]
+    forecast = forecast_payload(as_of=(known - timedelta(seconds=10)).isoformat())
+    assert client.post(path + "/forecasts", json=forecast).status_code == 201
+    payload = {
+        "outcome": "yes",
+        "effective_at": datetime.now(UTC).isoformat(),
+        "observed_at": known.isoformat(),
+        "source_url": "https://example.com/store",
+        "rationale": "Retail availability preceded confirmation.",
+    }
+    bad = {**payload, "observed_at": event["deadline"]}
+    assert client.put(path + "/resolution", json=bad).status_code == 422
+    assert client.put(path + "/resolution", json=payload).status_code == 201
+    assert client.put(path + "/resolution", json=payload).status_code == 200
+    assert client.get(path + "/scores").json() == []
+
+
+def test_followup_audit_distinguishes_interruption_partial_and_source_failure(client):
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    run = uuid4()
+    events = [event_payload(), event_payload()]
+    events[0]["deadline"] = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
+    for event in events:
+        assert client.post("/v1/events", json=event).status_code == 201
+    slugs = [event["slug"] for event in events]
+    endpoint = f"/v1/followup-runs/{run}"
+    dsn = os.environ["KESTREL_TEST_DATABASE_URL"]
+    with psycopg.connect(dsn) as conn:
+        conn.execute("SELECT kestrel_agent.start_followup(%s,'daily',%s)", (run, slugs))
+    report = client.get(endpoint).json()
+    assert report["status"] == "unfinished"
+    assert report["overdue_at_start"] == [slugs[0]]
+    receipt = Jsonb(
+        {
+            "status": "source_unavailable",
+            "sources": ["https://example.com/store"],
+            "note": "The source returned no usable response.",
+        }
+    )
+    with psycopg.connect(dsn) as conn:
+        args = (run, slugs[0], receipt)
+        record = "SELECT kestrel_agent.record_followup(%s,%s,%s)"
+        first = conn.execute(record, args).fetchone()
+        assert conn.execute(record, args).fetchone() == first
+        conn.execute("SELECT kestrel_agent.finish_followup(%s)", (run,))
+    report = client.get(endpoint).json()
+    assert report["status"] == "partial"
+    assert report["checked_count"] == report["source_failures"] == 1
+    assert report["checks"][0]["status"] == "source_unavailable"
+    with (
+        pytest.raises(psycopg.errors.InvalidParameterValue, match="has finished"),
+        psycopg.connect(dsn) as conn,
+    ):
+        conn.execute(record, (run, slugs[1], receipt))

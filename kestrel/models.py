@@ -10,6 +10,7 @@ from pydantic import (
     HttpUrl,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)]
@@ -68,11 +69,25 @@ class Forecast(Input):
     run_id: UUID | None = None
 
 
-class Resolution(Input):
-    outcome: Outcome
+class ResolutionTimes(Input):
     effective_at: AwareDatetime
+    observed_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def validate_observation(self):
+        if self.observed_at is not None and self.observed_at > self.effective_at:
+            raise ValueError("Outcome observation must be no later than the effective time")
+        return self
+
+
+class Resolution(ResolutionTimes):
+    outcome: Outcome
     source_url: HttpUrl
     rationale: Note
+
+
+def outcome_known_at(resolution):
+    return datetime.fromisoformat(resolution.get("observed_at") or resolution["effective_at"])
 
 
 class MarketImport(Input):
@@ -117,8 +132,7 @@ class ReplayMarket(Input):
     as_of: AwareDatetime
 
 
-class MarketSettlement(Input):
-    effective_at: AwareDatetime
+class MarketSettlement(ResolutionTimes):
     rationale: Note
     source_url: HttpUrl | None = None
 

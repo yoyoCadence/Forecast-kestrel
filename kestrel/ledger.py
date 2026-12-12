@@ -7,7 +7,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .models import Event, Evidence, Forecast, Resolution
+from .models import Event, Evidence, Forecast, Resolution, outcome_known_at
 
 
 class LedgerError(Exception):
@@ -238,9 +238,7 @@ def score(timeline: dict) -> list[dict]:
     if not resolution or resolution["outcome"] == "void":
         return []
     target = int(resolution["outcome"] == "yes")
-    effective_at = Resolution.model_validate(
-        {key: value for key, value in resolution.items() if key in Resolution.model_fields}
-    ).effective_at
+    effective_at = outcome_known_at(resolution)
     results = []
     for row in timeline["forecasts"]:
         recorded_at = row["recorded_at"]

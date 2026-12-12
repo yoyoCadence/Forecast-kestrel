@@ -51,6 +51,10 @@
         {% if resolution %}
           <h3>Final outcome</h3>
           <p>{{ resolution.outcome | capitalize }} · {{ resolution.effective_at | date_text }}</p>
+          {% if resolution.observed_at %}
+            <p>Outcome known · {{ resolution.observed_at | date_text }}</p>
+          {% endif %}
+          <p>Recorded · {{ resolution.recorded_at | date_text }}</p>
           <p class="note">{{ resolution.rationale }}</p>
           <a href="{{ resolution.source_url }}">Resolution source</a>
         {% endif %}
