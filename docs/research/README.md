@@ -2,6 +2,7 @@
 
 | 日期 | 報告 | 紀錄 |
 | --- | --- | --- |
+| 2026-12-12 | [前瞻首批結算](2026-12-12-prospective-pilot-settlement-01.md) | GPT‑6.3 Astra 公開推出、判定依據與 Brier／Log Loss |
 | 2026-12-11 | [前瞻首批 5 題](2026-12-11-prospective-pilot.md) | 封存的盲估、自審、證據和判定規則 |
 | 2026-12-11 | [Polymarket 前瞻樣本 01](2026-12-11-polymarket-cohort-01.md) | 20 個配對、[原始機率與報價 CSV](2026-12-11-polymarket-cohort-01.csv)、錯配更正 |
 | 2026-12-11 | [美股與加密幣價格前瞻樣本](2026-12-11-equity-crypto-price-cohort.md) | NVDA、TSLA、ETH、SOL 的機率、來源和[市場基準 CSV](2026-12-11-equity-crypto-price-cohort.csv) |
