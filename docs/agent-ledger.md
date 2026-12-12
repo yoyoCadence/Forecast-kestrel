@@ -73,6 +73,20 @@ tables, record formats and migration runner.
    agent_calibration_audits in the private database. Use the server's evaluation
    tools or export eligible observations to Python. No market quote required.
 
+### Database upgrades without a hosted API
+
+Use the checked-out repository and point `KESTREL_DATABASE_URL` at an isolated branch of the
+private database. Use a direct, non-pooled connection. Run `python -m kestrel.migrate status`
+then `python -m kestrel.migrate apply`. The CLI uses the application's migration runner and
+its transaction lock. `status` is read-only and reports applied, pending, and unknown files.
+An unknown file means the database has a migration this checkout does not recognize.
+
+Verify that existing event, evidence, forecast, and resolution records are unchanged and run
+`SELECT action, count(*) FROM kestrel_agent.followup_queue(max_events => 200) GROUP BY action`.
+Repeat on the intended private branch after the isolated run passes. Re-run `status` against
+that branch to confirm the applied files. Keep private ledger rows and connection details out
+of PR output.
+
 ### Follow-up queue
 
 After migration 008, call `SELECT * FROM kestrel_agent.followup_queue()` in the
@@ -94,6 +108,14 @@ or recorded. A resolution recorded later never changes an earlier queue view.
 The queue is read-only. It signals newly registered evidence even when the
 source was published before the last review. An entry due for settlement can
 still require research. Follow the event rules and preserve all earlier rounds.
+
+For recurring checks, prioritize `settlement_due`, `review_pending`, and `new_evidence`.
+Look for qualifying early outcomes on `watch` entries and rotate those checks so later
+deadlines also get coverage. Use the archived contract URL and target to match public
+receipts. Compare their outcome and time with any existing resolution before settling
+through the validated function. Preserve the source's observation time in the rationale
+if an existing event declares a later adjudication cutoff for a No. Review any forecasts
+sealed after that observation before using the event for scoring.
 
 Do not silently substitute direct INSERT/UPDATE for the validated entry points.
 Use parameter binding where available; otherwise use a unique safe SQL

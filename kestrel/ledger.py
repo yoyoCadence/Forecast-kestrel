@@ -54,16 +54,19 @@ class Ledger:
     def connect(self):
         return psycopg.connect(self.dsn, row_factory=dict_row, connect_timeout=5)
 
-    def migrate(self):
-        migrations = sorted(
+    @staticmethod
+    def migration_names():
+        return sorted(
             item.name
             for item in files("kestrel").iterdir()
             if item.name.endswith(".sql") and item.name[:3].isdigit()
         )
+
+    def migrate(self):
         with self.connect() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(729044102)")
             conn.execute("CREATE TABLE IF NOT EXISTS kestrel_migrations (name text PRIMARY KEY)")
-            for name in migrations:
+            for name in self.migration_names():
                 found = conn.execute(
                     "SELECT 1 FROM kestrel_migrations WHERE name = %s", (name,)
                 ).fetchone()
