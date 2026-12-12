@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 from datetime import UTC, datetime
+from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -9,11 +10,13 @@ import httpx
 from pydantic import TypeAdapter, ValidationError
 
 from .experiments import (
+    CandidateUniverse,
     EnrollmentSpec,
     ExperimentArm,
     Experiments,
     ExperimentSpec,
     SealedPrediction,
+    SelectionPolicy,
 )
 from .ledger import Ledger, LedgerError, require, unpack
 from .markets import Polymarket
@@ -35,7 +38,7 @@ NATIVE_PROMPT = (
 )
 
 
-def trial_spec(model, horizon_hours, window_hours, market):
+def trial_spec(model, horizon_hours, window_hours, market, selection=None):
     arms = [
         ExperimentArm(name="native", model=model, protocol=NATIVE),
         ExperimentArm(name="kestrel-blind", model=model, protocol=BLIND),
@@ -48,6 +51,7 @@ def trial_spec(model, horizon_hours, window_hours, market):
         control="native",
         horizon_hours=horizon_hours,
         window_hours=window_hours,
+        selection=selection,
         shared_constraints=(
             f"Same frozen evidence and model ID. No tools, odds or cross-arm context. "
             f"{TOKEN_BUDGET} maximum output tokens per model arm, split evenly across "
@@ -157,7 +161,7 @@ def run(experiments, trial, slug, enrollment, http, market):
         spec = ExperimentSpec.model_validate(experiments.experiment_row(guard, trial)["payload"])
         first = spec.arms[0]
         expected = trial_spec(
-            first.model, spec.horizon_hours, spec.window_hours, len(spec.arms) == 4
+            first.model, spec.horizon_hours, spec.window_hours, len(spec.arms) == 4, spec.selection
         )
         require(spec == expected, "Trial does not match the runner's preregistered protocol", 409)
         event = Event.model_validate(ledger.get_event(guard, slug)["payload"])
@@ -228,6 +232,12 @@ def main():
     register.add_argument("--horizon-hours", type=int, default=168)
     register.add_argument("--window-hours", type=int, default=24)
     register.add_argument("--market", action="store_true")
+    register.add_argument("--universe", type=Path)
+    register.add_argument("--universe-source")
+    register.add_argument("--category-limit", type=int, default=10)
+    select = sub.add_parser("select")
+    select.add_argument("trial")
+    select.add_argument("universe", type=Path)
     execute = sub.add_parser("run")
     execute.add_argument("trial")
     execute.add_argument("event")
@@ -243,8 +253,24 @@ def main():
     try:
         trial = slug.validate_python(args.trial)
         if args.action == "register":
-            spec = trial_spec(args.model, args.horizon_hours, args.window_hours, args.market)
+            selection = None
+            if args.universe or args.universe_source:
+                if not args.universe or not args.universe_source:
+                    parser.error("--universe and --universe-source must be provided together")
+                universe = CandidateUniverse.model_validate_json(args.universe.read_text())
+                selection = SelectionPolicy(
+                    universe_sha256=universe.fingerprint(),
+                    universe_source=args.universe_source,
+                    max_per_category=args.category_limit,
+                    markets_only=args.market,
+                )
+            spec = trial_spec(
+                args.model, args.horizon_hours, args.window_hours, args.market, selection
+            )
             output = experiments.register(trial, spec)
+        elif args.action == "select":
+            universe = CandidateUniverse.model_validate_json(args.universe.read_text())
+            output = experiments.select(trial, universe)
         elif args.action == "run":
             enrollment = EnrollmentSpec(evidence_ids=args.evidence_id)
             with httpx.Client(timeout=65) as http:
@@ -259,7 +285,7 @@ def main():
         else:
             output = experiments.report(trial)
             output["experiment"] = output["experiment"].model_dump(mode="json")
-    except (ValidationError, LedgerError) as error:
+    except (OSError, ValidationError, LedgerError) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(output, indent=2, ensure_ascii=False, default=str))
 

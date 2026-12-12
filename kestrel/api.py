@@ -11,7 +11,13 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .dashboard import mount_dashboard
 from .evaluation import evaluate, paper_fill
-from .experiments import EnrollmentSpec, Experiments, ExperimentSpec, SealedPrediction
+from .experiments import (
+    CandidateUniverse,
+    EnrollmentSpec,
+    Experiments,
+    ExperimentSpec,
+    SealedPrediction,
+)
 from .learning import calibrate_review
 from .ledger import Ledger, LedgerError, Saved, bayes, require, score
 from .markets import Polymarket
@@ -290,6 +296,14 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
     @app.put("/v1/experiments/{trial}", dependencies=secured)
     def register_experiment(trial: Slug, spec: ExperimentSpec):
         return experiments.register(trial, spec)
+
+    @app.put("/v1/experiments/{trial}/selection", dependencies=secured)
+    def select_experiment_candidates(trial: Slug, universe: CandidateUniverse):
+        return experiments.select(trial, universe)
+
+    @app.get("/v1/experiments/{trial}/selection", dependencies=secured)
+    def read_experiment_selection(trial: Slug):
+        return experiments.selection(trial)
 
     @app.put("/v1/experiments/{trial}/events/{slug}", dependencies=secured)
     def enroll_event(trial: Slug, slug: Slug, spec: EnrollmentSpec):
