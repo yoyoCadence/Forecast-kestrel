@@ -42,7 +42,7 @@ labels in the score response.
 ## Automated forecasting
 
 Set `OPENAI_API_KEY` before launching the server. Optional `KESTREL_FORECAST_MODEL` and
-`KESTREL_REVIEW_MODEL` select separate model IDs. Both default to `gpt-5-mini` with different
+`KESTREL_REVIEW_MODEL` select separate model IDs. Both default to `gpt-6.1-terra` with different
 prompts and independent API requests.
 
 Import a binary Polymarket contract by supplying its exact URL, a local slug, a category, an event
@@ -130,7 +130,8 @@ Clients can call `PUT /v1/questions/{uuid}` with a JSON body containing `questio
 process and poll `GET /v1/questions/{uuid}`. Retry with the same UUID and payload to resume a
 saved checkpoint. The dashboard also exposes a resume action for an interrupted request.
 Run the server with `KESTREL_RESEARCH_MODEL` to choose a web-search-capable OpenAI model
-(default `gpt-5-mini`).
+(default `gpt-6.1-terra`). New runs use the configured model. If a previously sealed run
+pinned a retired model and could not finish, preserve its records and start a new run ID.
 
 The research pass uses OpenAI Responses web search. Only citations emitted by the web tool can
 become evidence, and the dashboard links them alongside their summaries. Source links document
