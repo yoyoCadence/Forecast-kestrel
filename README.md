@@ -200,3 +200,9 @@ which the outcome was known under the frozen rules, and pass it as
 source as `source_url` when available. The platform's recorded close time remains
 an audit detail. Custom questions and contracts whose payout or rules require
 interpretation remain in the queue for source-based operator resolution.
+
+## Price and timing distributions
+
+Forecast price quantiles and cumulative event timing probabilities using the
+[distribution ledger](docs/distributions.md). Seal the source and observation
+rule, keep each forecast revision, and score eligible versions after settlement.

@@ -10,6 +10,12 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .dashboard import mount_dashboard
+from .distributions import (
+    DistributionForecast,
+    DistributionResolution,
+    Distributions,
+    DistributionTarget,
+)
 from .evaluation import evaluate, paper_fill
 from .experiments import (
     CandidateUniverse,
@@ -48,6 +54,7 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
     if not dsn or not token:
         raise RuntimeError("Set KESTREL_DATABASE_URL and KESTREL_API_TOKEN")
     ledger = Ledger(dsn)
+    distributions = Distributions(ledger)
     experiments = Experiments(ledger)
     markets = market_client or Polymarket()
     settlements = SettlementQueue(ledger, markets)
@@ -343,6 +350,28 @@ def create_app(dsn=None, token=None, *, market_client=None, predictor=None, rese
                    ORDER BY recorded_at, event_slug""", (run_id,)
             ).fetchall()
             return {**row, "checks": [unpack(item) for item in receipts]}
+
+    @app.get("/v1/distribution-targets", dependencies=secured)
+    def list_distribution_targets(
+        limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0)
+    ):
+        return distributions.list(limit, offset)
+
+    @app.put("/v1/distribution-targets/{slug}", dependencies=secured)
+    def register_distribution_target(slug: Slug, spec: DistributionTarget):
+        return distributions.register(slug, spec)
+
+    @app.get("/v1/distribution-targets/{slug}", dependencies=secured)
+    def distribution_timeline(slug: Slug):
+        return distributions.timeline(slug)
+
+    @app.put("/v1/distribution-targets/{slug}/forecasts/{forecast_id}", dependencies=secured)
+    def seal_distribution_forecast(slug: Slug, forecast_id: UUID, spec: DistributionForecast):
+        return distributions.seal(slug, forecast_id, spec)
+
+    @app.put("/v1/distribution-targets/{slug}/resolution", dependencies=secured)
+    def resolve_distribution_target(slug: Slug, spec: DistributionResolution):
+        return distributions.resolve(slug, spec)
 
     mount_dashboard(app, ledger, token, questions, settlements, experiments)
     return app
