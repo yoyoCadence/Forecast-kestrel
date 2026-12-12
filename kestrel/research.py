@@ -17,6 +17,7 @@ from pydantic import (
 from .ledger import LedgerError
 from .models import Input, Note, ShortText, Slug
 from .responses import (
+    DEFAULT_MODEL,
     input_messages,
     request_response,
     response_text,
@@ -171,7 +172,7 @@ def extract_search_notes(payload):
 class OpenAIResearcher:
     def __init__(self, http):
         self.http = http or httpx.Client(timeout=65)
-        self.model = os.environ.get("KESTREL_RESEARCH_MODEL", "gpt-5-mini")
+        self.model = os.environ.get("KESTREL_RESEARCH_MODEL") or DEFAULT_MODEL
 
     def search(self, spec, reference):
         response = request_response(

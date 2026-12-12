@@ -6,6 +6,7 @@ import httpx
 from .ledger import LedgerError
 
 RESPONSES_URL = "https://api.openai.com/v1/responses"
+DEFAULT_MODEL = "gpt-6.1-terra"
 
 
 def input_messages(instruction, packet):

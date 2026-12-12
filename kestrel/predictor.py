@@ -5,7 +5,13 @@ from pydantic import ValidationError
 
 from .ledger import LedgerError
 from .models import ModelPrediction
-from .responses import input_messages, request_response, response_text, structured_format
+from .responses import (
+    DEFAULT_MODEL,
+    input_messages,
+    request_response,
+    response_text,
+    structured_format,
+)
 
 PROTOCOL = "forecast-v2"
 
@@ -35,8 +41,8 @@ class OpenAIPredictor:
     def __init__(self, http=None):
         self.http = http or httpx.Client(timeout=65)
         self.models = {
-            "blind": os.environ.get("KESTREL_FORECAST_MODEL", "gpt-5-mini"),
-            "reviewed": os.environ.get("KESTREL_REVIEW_MODEL", "gpt-5-mini"),
+            "blind": os.environ.get("KESTREL_FORECAST_MODEL") or DEFAULT_MODEL,
+            "reviewed": os.environ.get("KESTREL_REVIEW_MODEL") or DEFAULT_MODEL,
         }
 
     def predict(self, stage, packet, model=None):
