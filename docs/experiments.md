@@ -39,3 +39,36 @@ reports. The report includes deterministic, descriptive 95% percentile intervals
 for paired Brier and Log Loss gains when at least two groups are available.
 Each draw resamples entire event groups, keeping each arm and control paired.
 Small or related samples can leave these intervals unstable.
+
+## Run a matched trial without hosting the API
+
+Set `KESTREL_DATABASE_URL` to the private ledger. Register the model identifier returned
+by the Responses API before enrolling any events. Registration and reporting only need
+database access. Running the model arms also needs `OPENAI_API_KEY`.
+
+```sh
+python -m kestrel.experiment_runner register short-horizon-v1 \
+  --model gpt-6.1-terra --horizon-hours 24 --window-hours 24 --market
+python -m kestrel.experiment_runner run short-horizon-v1 example-event \
+  --evidence-id 00000000-0000-0000-0000-000000000001
+python -m kestrel.experiment_runner report short-horizon-v1
+```
+
+Replace the event and evidence examples with already registered values. Choose events and
+read the exact contract rules before enrollment. Select comparable events whose outcomes
+remain unknown, include hard cases, and freeze source summaries that contain no market odds.
+When using `--market`, import the exact binary contract with its Yes and No tokens.
+
+The native and Kestrel blind arms each have one call. The reviewed arm generates a fresh
+draft and passes only that draft to a separate reviewer call. Each model arm gets the same
+4000-output-token cap, split across both calls for the reviewed arm. Calls request no tools
+and do not share response history. The runner saves provider response IDs and actual token
+usage in prediction rationales. Equal caps are an allocation rule; actual input and output
+usage can differ. Dollar costs remain unknown until backed by billing data.
+
+The optional market arm reads the exact contract's two-sided Yes midpoint only after the
+model arms seal and within five minutes of the frozen cutoff. An unavailable or late quote
+leaves an incomplete pairing. Retry with the same evidence IDs to retain and skip already
+sealed arms. The report uses group-weighted Brier and Log Loss, counts exclusions, and
+compares all arms to the native model. Review the matched report before choosing a default,
+and evaluate any chosen change on a fresh prospective cohort.
