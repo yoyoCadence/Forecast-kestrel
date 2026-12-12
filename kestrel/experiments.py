@@ -1,6 +1,7 @@
 import random
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
+from itertools import combinations
 from statistics import fmean
 from typing import Annotated
 from uuid import UUID
@@ -188,6 +189,7 @@ class Experiments:
             rows = conn.execute(
                 """
                 SELECT x.event_slug, e.payload->>'group' AS event_group,
+                       x.payload->>'seal_by' AS seal_by,
                        r.payload AS resolution, p.arm, p.payload AS prediction, p.recorded_at
                   FROM experiment_events x JOIN events e ON x.event_slug = e.slug
              LEFT JOIN resolutions r ON x.event_slug = r.event_slug
@@ -206,12 +208,22 @@ def summarize(experiment, rows):
     for row in rows:
         by_event[row["event_slug"]].append(row)
     coverage = Counter(enrolled=len(by_event), pending=0, void=0, incomplete=0, matched=0)
+    awaiting_forecasts = []
     scores = {name: defaultdict(list) for name in arms}
     for event in by_event.values():
         meta = event[0]
         resolution = meta["resolution"]
         if not resolution:
             coverage["pending"] += 1
+            sealed = {row["arm"] for row in event if row["prediction"]}
+            if any(arm not in sealed for arm in arms):
+                awaiting_forecasts.append(
+                    {
+                        "event_slug": meta["event_slug"],
+                        "seal_by": meta["seal_by"],
+                        "missing_arms": [arm for arm in arms if arm not in sealed],
+                    }
+                )
             continue
         if resolution["outcome"] == "void":
             coverage["void"] += 1
@@ -254,24 +266,50 @@ def summarize(experiment, rows):
     for row in results:
         row["brier_gain"] = control["brier"] - row["brier"] if case_count else None
         row["log_loss_gain"] = control["log_loss"] - row["log_loss"] if case_count else None
-    control_groups = scores[experiment.control]
+    by_arm = {row["arm"]: row for row in results}
     for row in results:
         row["gain_intervals_95"] = None
-        if row["arm"] == experiment.control or len(control_groups) < 2:
-            continue
-        gains = []
-        for group in sorted(control_groups):
-            control_values = control_groups[group]
-            values = scores[row["arm"]][group]
-            gains.append(
-                tuple(
-                    fmean(record[metric] for record in control_values)
-                    - fmean(record[metric] for record in values)
-                    for metric in (0, 1)
-                )
+        if row["arm"] != experiment.control:
+            row["gain_intervals_95"] = compare_groups(
+                scores[experiment.control], scores[row["arm"]]
             )
-        row["gain_intervals_95"] = paired_intervals(gains)
-    return {"coverage": dict(coverage), "results": results, "log_loss_epsilon": LOG_LOSS_EPSILON}
+    comparisons = (
+        [
+            {
+                "baseline_arm": baseline,
+                "arm": arm,
+                "groups": by_arm[baseline]["groups"],
+                "brier_gain": by_arm[baseline]["brier"] - by_arm[arm]["brier"],
+                "log_loss_gain": by_arm[baseline]["log_loss"] - by_arm[arm]["log_loss"],
+                "gain_intervals_95": compare_groups(scores[baseline], scores[arm]),
+            }
+            for baseline, arm in combinations((arm for arm in arms if arm != experiment.control), 2)
+        ]
+        if case_count
+        else []
+    )
+    return {
+        "coverage": dict(coverage),
+        "results": results,
+        "awaiting_forecasts": awaiting_forecasts,
+        "comparisons": comparisons,
+        "log_loss_epsilon": LOG_LOSS_EPSILON,
+    }
+
+
+def compare_groups(baseline_groups, arm_groups):
+    if len(baseline_groups) < 2:
+        return None
+    return paired_intervals(
+        [
+            tuple(
+                fmean(record[metric] for record in baseline_groups[group])
+                - fmean(record[metric] for record in arm_groups[group])
+                for metric in (0, 1)
+            )
+            for group in sorted(baseline_groups)
+        ]
+    )
 
 
 def paired_intervals(gains):

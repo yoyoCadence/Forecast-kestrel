@@ -1,4 +1,10 @@
 {% extends "base.html" %}
+{% macro gain(row, metric) -%}
+  {{ "%+.4f" | format(row[metric ~ '_gain']) }}
+  {% if row.gain_intervals_95 %}
+    <span class="score-interval">{{ "%+.4f" | format(row.gain_intervals_95[metric][0]) }} to {{ "%+.4f" | format(row.gain_intervals_95[metric][1]) }}</span>
+  {% endif %}
+{%- endmacro %}
 {% block title %}{{ trial }} · Forecast Kestrel{% endblock %}
 {% block content %}
   <a class="back" href="/dashboard/experiments">← All experiments</a>
@@ -29,11 +35,7 @@
                 <td>{{ "%.4f" | format(row.brier) }}</td>
                 <td>{{ "%.4f" | format(row.log_loss) }}</td>
                 {% for metric in ['brier', 'log_loss'] %}
-                  <td>{{ "%+.4f" | format(row[metric ~ '_gain']) }}
-                    {% if row.gain_intervals_95 %}
-                      <span class="score-interval">{{ "%+.4f" | format(row.gain_intervals_95[metric][0]) }} to {{ "%+.4f" | format(row.gain_intervals_95[metric][1]) }}</span>
-                    {% endif %}
-                  </td>
+                  <td>{{ gain(row, metric) }}</td>
                 {% endfor %}
                 <td>{% if row.mean_cost_usd is not none %}${{ "%.4f" | format(row.mean_cost_usd) }} · {{ row.known_costs }} of {{ coverage.matched }}{% else %}Unrecorded{% endif %}</td>
               </tr>
@@ -46,6 +48,47 @@
       <p class="panel empty">No settled events have eligible forecasts from every arm.</p>
     {% endif %}
   </section>
+  {% if comparisons %}
+    <section aria-labelledby="comparisons">
+      <h2 id="comparisons">Direct arm comparisons</h2>
+      <div class="panel table-box" role="region" aria-label="Direct arm comparisons" tabindex="0">
+        <table>
+          <thead><tr><th>Baseline</th><th>Compared arm</th><th>Groups</th><th>Brier gain</th><th>Log Loss gain</th></tr></thead>
+          <tbody>
+            {% for row in comparisons %}
+              <tr>
+                <th scope="row">{{ row.baseline_arm }}</th>
+                <td>{{ row.arm }}</td>
+                <td>{{ row.groups }}</td>
+                <td>{{ gain(row, 'brier') }}</td>
+                <td>{{ gain(row, 'log_loss') }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="date">Positive gains favor the compared arm on the same matched events.</p>
+    </section>
+  {% endif %}
+  {% if awaiting_forecasts %}
+    <section aria-labelledby="awaiting-forecasts">
+      <h2 id="awaiting-forecasts">Awaiting forecasts</h2>
+      <div class="panel table-box" role="region" aria-label="Events missing forecast arms" tabindex="0">
+        <table>
+          <thead><tr><th>Event</th><th>Seal by</th><th>Missing arms</th></tr></thead>
+          <tbody>
+            {% for event in awaiting_forecasts %}
+              <tr>
+                <th scope="row"><a href="/dashboard/events/{{ event.event_slug }}">{{ event.event_slug }}</a></th>
+                <td>{{ event.seal_by | date_text }}</td>
+                <td>{{ event.missing_arms | join(', ') }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
   <section class="panel details trial-details" aria-labelledby="protocol">
     <h2 id="protocol">Preregistered protocol</h2>
     <p class="note">{{ experiment.shared_constraints }}</p>
