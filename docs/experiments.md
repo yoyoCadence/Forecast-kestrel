@@ -97,3 +97,8 @@ It records a decision for every supplied candidate. A retry returns the original
 list even after conditions change. Selected events still need to meet the usual
 enrollment window and evidence requirements. The operator controls completeness
 of the source export; the hash verifies the supplied universe.
+
+The experiment report and dashboard show the candidate and selected counts, plus
+the enrollment window and current status of each selected event without enrollment.
+Missed windows and early resolutions stay visible. Matched scores use enrolled
+events with a complete pairing.

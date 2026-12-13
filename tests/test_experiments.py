@@ -42,14 +42,14 @@ def trial(client, *, reviewed=False, selection=None):
     return path
 
 
-def event(client, *, group=None, hours=2):
+def event(client, *, group=None, hours=2, category="testing"):
     slug = f"match-{uuid4()}"
     response = client.post(
         "/v1/events",
         json={
             "slug": slug,
             "group": group or slug,
-            "category": "testing",
+            "category": category,
             "question": "Will the hardware launch?",
             "rules": "Yes on official retail availability.",
             "deadline": (datetime.now(UTC) + timedelta(hours=hours)).isoformat(),
@@ -111,6 +111,7 @@ def test_preregistration_freezes_evidence_without_revealing_arms(client):
     assert forecast(client, path, "native", 0.55, "first").status_code == 409
     assert client.get(path).json() == packet.json()
     report = client.get(base + "/report").json()
+    assert report["selection_coverage"] is None
     assert report["coverage"]["pending"] == 1
     assert report["awaiting_forecasts"] == [
         {
@@ -196,10 +197,11 @@ def test_candidate_universe_is_precommitted_and_exclusions_are_frozen(client):
     related = event(client, group=group, hours=2)
     surplus = event(client, hours=3)
     too_late = event(client, hours=0.5)
+    future = event(client, hours=6, category="other")
     resolved = event(client, hours=4)
     settle(client, resolved)
     missing = f"missing-{uuid4()}"
-    candidates = [surplus, related, missing, resolved, selected, too_late]
+    candidates = [surplus, related, missing, resolved, selected, too_late, future]
     digest = CandidateUniverse(candidates=candidates).fingerprint()
     base = trial(
         client,
@@ -210,6 +212,8 @@ def test_candidate_universe_is_precommitted_and_exclusions_are_frozen(client):
         },
     )
     path = base + "/selection"
+    report_path = base + "/report"
+    assert client.get(report_path).json()["selection_coverage"]["status"] == "awaiting_selection"
     assert client.put(f"{base}/events/{selected}", json={}).status_code == 409
     assert client.put(path, json={"candidates": [selected]}).status_code == 409
     result = client.put(path, json={"candidates": candidates})
@@ -221,10 +225,31 @@ def test_candidate_universe_is_precommitted_and_exclusions_are_frozen(client):
         missing: "unregistered",
         resolved: "already_resolved",
         too_late: "sealing_deadline_passed",
+        future: "selected",
     }
+    coverage = client.get(report_path).json()["selection_coverage"]
+    assert coverage["status"] == "sealed" and coverage["cutoff"] == result.json()["cutoff"]
+    assert coverage["candidate_count"] == 7 and coverage["selected_count"] == 2
+    assert [(item["event_slug"], item["status"]) for item in coverage["not_enrolled"]] == [
+        (selected, "ready"),
+        (future, "window_not_open"),
+    ]
+    for item in coverage["not_enrolled"]:
+        assert datetime.fromisoformat(item["seal_by"]) - datetime.fromisoformat(
+            item["opens_at"]
+        ) == timedelta(hours=3)
+    client.post("/dashboard/login", data={"token": "test-token"})
+    page = client.get("/dashboard/experiments/" + base.rsplit("/", 1)[-1])
+    assert "2 selected from 7 candidates" in page.text
+    assert "Open for enrollment" in page.text and "Waiting for window" in page.text
     assert client.put(f"{base}/events/{surplus}", json={}).status_code == 409
     assert client.put(f"{base}/events/{selected}", json={}).status_code == 200
     settle(client, selected)
+    settle(client, future)
+    report = client.get(report_path).json()
+    assert report["coverage"]["enrolled"] == 1
+    assert [(item["event_slug"], item["status"])
+            for item in report["selection_coverage"]["not_enrolled"]] == [(future, "resolved")]
     assert client.put(path, json={"candidates": candidates[::-1]}).json() == result.json()
     assert client.get(path).json() == result.json()
 

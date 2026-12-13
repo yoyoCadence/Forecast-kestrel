@@ -288,7 +288,64 @@ class Experiments:
                 """,
                 (trial,),
             ).fetchall()
-        return {"experiment": experiment, **summarize(experiment, rows)}
+            selection = self.selection_coverage(
+                conn, trial, experiment, {row["event_slug"] for row in rows}
+            )
+        return {
+            "experiment": experiment,
+            "selection_coverage": selection,
+            **summarize(experiment, rows),
+        }
+
+    def selection_coverage(self, conn, trial, experiment, enrolled):
+        if experiment.selection is None:
+            return None
+        selection = self.selection_row(conn, trial)
+        if selection is None:
+            return {
+                "status": "awaiting_selection",
+                "cutoff": None,
+                "candidate_count": None,
+                "selected_count": None,
+                "not_enrolled": [],
+            }
+        payload = selection["payload"]
+        decisions = payload["decisions"]
+        selected = {item["slug"] for item in decisions if item["decision"] == "selected"}
+        rows = conn.execute(
+            """SELECT e.slug, (e.payload->>'deadline')::timestamptz AS deadline,
+                      r.event_slug IS NOT NULL AS resolved, transaction_timestamp() AS now
+                 FROM events e LEFT JOIN resolutions r ON r.event_slug = e.slug
+                WHERE e.slug = ANY(%s) ORDER BY deadline, e.slug""",
+            (sorted(selected - enrolled),),
+        )
+        not_enrolled = []
+        for row in rows:
+            seal_by = row["deadline"] - timedelta(hours=experiment.horizon_hours)
+            opens_at = seal_by - timedelta(hours=experiment.window_hours)
+            if row["resolved"]:
+                status = "resolved"
+            elif row["now"] >= seal_by:
+                status = "window_closed"
+            elif row["now"] < opens_at:
+                status = "window_not_open"
+            else:
+                status = "ready"
+            not_enrolled.append(
+                {
+                    "event_slug": row["slug"],
+                    "opens_at": opens_at.isoformat(),
+                    "seal_by": seal_by.isoformat(),
+                    "status": status,
+                }
+            )
+        return {
+            "status": "sealed",
+            "cutoff": payload["cutoff"],
+            "candidate_count": len(decisions),
+            "selected_count": len(selected),
+            "not_enrolled": not_enrolled,
+        }
 
 
 def select_candidates(candidates, rows, policy, must_end_after):
