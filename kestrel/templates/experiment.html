@@ -21,6 +21,38 @@
     <div><dt>Incomplete</dt><dd>{{ coverage.incomplete }}</dd></div>
     <div><dt>Void</dt><dd>{{ coverage.void }}</dd></div>
   </dl>
+  {% if selection_coverage %}
+    <section aria-labelledby="candidate-selection">
+      <h2 id="candidate-selection">Candidate selection</h2>
+      {% if selection_coverage.status == 'awaiting_selection' %}
+        <p class="panel empty">Waiting for the preregistered candidate list to be sealed.</p>
+      {% else %}
+        <p class="date">{{ selection_coverage.selected_count }} selected from {{ selection_coverage.candidate_count }} candidates · Sealed {{ selection_coverage.cutoff | date_text }}</p>
+        {% if selection_coverage.not_enrolled %}
+          {% set labels = {'ready': 'Open for enrollment', 'window_not_open': 'Waiting for window', 'window_closed': 'Window missed', 'resolved': 'Already resolved'} %}
+          <div class="panel table-box" role="region" aria-label="Selected events awaiting enrollment" tabindex="0">
+            <table>
+              <thead><tr><th>Selected event</th><th>Opens</th><th>Seal by</th><th>Enrollment status</th></tr></thead>
+              <tbody>
+                {% for item in selection_coverage.not_enrolled %}
+                  <tr>
+                    <th scope="row"><a href="/dashboard/events/{{ item.event_slug }}">{{ item.event_slug }}</a></th>
+                    <td>{{ item.opens_at | date_text }}</td>
+                    <td>{{ item.seal_by | date_text }}</td>
+                    <td>{{ labels[item.status] }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% elif selection_coverage.selected_count %}
+          <p class="panel empty">All selected events have been enrolled.</p>
+        {% else %}
+          <p class="panel empty">No candidates met the selection rules.</p>
+        {% endif %}
+      {% endif %}
+    </section>
+  {% endif %}
   <section aria-labelledby="scores">
     <h2 id="scores">Paired results</h2>
     {% if coverage.matched %}
