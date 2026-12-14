@@ -10,10 +10,14 @@ ROW = {
 }
 
 
-def check(**overrides):
+def check(*, alternate=None, **overrides):
     def response(request):
-        assert str(request.url) == "https://gamma-api.polymarket.com/markets/12345"
-        return httpx.Response(200, json=market)
+        if request.url.path == "/markets/12345":
+            return httpx.Response(200, json=market)
+        assert request.url.path == "/markets/slug/fixture"
+        if alternate is None:
+            return httpx.Response(404)
+        return httpx.Response(200, json=alternate)
 
     market = {
         "id": "12345", "slug": "fixture", "outcomes": '["Colts", "Eagles"]',
@@ -34,6 +38,23 @@ def test_finalized_named_payout_is_relative_to_archived_target():
     assert "effective_at" not in result
     assert check(outcomePrices=["1", "0"])["market_outcome"] == "no"
     assert check(outcomePrices=["0.5", "0.5"])["market_outcome"] == "void"
+
+
+def test_exact_slug_lookup_can_confirm_a_payout_missing_from_the_id_lookup():
+    alternate = {
+        "id": "12345", "slug": "fixture", "closed": True, "resolutionStatus": "resolved",
+        "outcomes": ["Colts", "Eagles"], "outcomePrices": ["1", "0"],
+        "closedTime": "2026-12-13 22:00:00+00",
+    }
+    args = {"closed": False, "umaResolutionStatus": None}
+    result = check(alternate=alternate, **args)
+    assert result["status"] == "binary_payout"
+    assert result["market_outcome"] == "no"
+    assert result["settlement_url"] == "https://gamma-api.polymarket.com/markets/slug/fixture"
+    assert check(alternate={**alternate, "id": "54321"}, **args)["status"] == "requires_review"
+    assert check(
+        alternate={**alternate, "resolutionStatus": "disputed"}, **args
+    )["status"] == "provider_pending"
 
 
 @pytest.mark.parametrize(("values", "status"), [
