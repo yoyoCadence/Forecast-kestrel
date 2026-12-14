@@ -2,6 +2,7 @@
 
 | 日期 | 報告 | 紀錄 |
 | --- | --- | --- |
+| 2026-12-14 | [Polymarket 累計結算](2026-12-14-cohort-settlements-05.md) | 十二筆可評分結果及各組 Brier |
 | 2026-12-13 | [Polymarket 累計結算](2026-12-13-cohort-settlements-04.md) | 七筆可評分結果及 Brier／Log Loss |
 | 2026-12-12 | [前瞻首批結算](2026-12-12-prospective-pilot-settlement-01.md) | GPT‑6.3 Astra 公開推出、判定依據與 Brier／Log Loss |
 | 2026-12-11 | [前瞻首批 5 題](2026-12-11-prospective-pilot.md) | 封存的盲估、自審、證據和判定規則 |

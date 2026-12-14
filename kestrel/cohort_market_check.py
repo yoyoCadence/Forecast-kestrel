@@ -12,6 +12,10 @@ from .markets import GAMMA, Polymarket, array, market_slug, parse_provider_close
 from .price_fixing import compare_fixing, observe_binance_fixing
 
 
+def resolution_status(market):
+    return market.get("umaResolutionStatus") or market.get("resolutionStatus")
+
+
 def check_contract(provider, row):
     contract_id = row["contract_id"]
     slug = market_slug(row["contract_url"])
@@ -33,6 +37,20 @@ def check_contract(provider, row):
     if str(market.get("id")) != contract_id or market.get("slug") != slug:
         return dict(result, status="requires_review", reason="Gamma ID or market slug differs")
 
+    if not market["closed"] and not resolution_status(market):
+        # Gamma may expose a newer state through its exact-slug lookup.
+        slug_endpoint = f"{GAMMA}/markets/slug/{slug}"
+        try:
+            alternate = provider.request(slug_endpoint, missing_ok=True)
+        except LedgerError:
+            alternate = None
+        if isinstance(alternate, dict):
+            if str(alternate.get("id")) != contract_id or alternate.get("slug") != slug:
+                return dict(result, status="requires_review", reason="Gamma slug lookup differs")
+            if alternate.get("closed") is True and resolution_status(alternate) == "resolved":
+                market = alternate
+                result["settlement_url"] = slug_endpoint
+
     result["market_question"] = market.get("question")
     result["market_rules"] = market.get("description")
     try:
@@ -47,7 +65,7 @@ def check_contract(provider, row):
     except (KeyError, TypeError, ValueError):
         return dict(result, status="requires_review", reason="Outcome labels differ from archive")
 
-    result["provider_resolution_status"] = market.get("umaResolutionStatus")
+    result["provider_resolution_status"] = resolution_status(market)
     if not market["closed"] or result["provider_resolution_status"] != "resolved":
         return dict(result, status="provider_pending", reason="Final payout not confirmed by Gamma")
 
