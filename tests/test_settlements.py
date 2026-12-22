@@ -7,7 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from kestrel.api import create_app
+from kestrel.ledger import Ledger
 from kestrel.markets import Polymarket
+from kestrel.settlements import SettlementQueue
 
 MARKET_URL = "https://polymarket.com/event/fixture/one"
 RULES = "Yes if official launch occurs before the deadline."
@@ -122,3 +124,33 @@ def test_dashboard_shows_authenticated_resolution_queue(market_session):
     page = client.get("/dashboard/resolutions?markets_only=true")
     assert page.status_code == 200
     assert QUESTION in page.text and "market unchecked" in page.text
+
+
+def test_market_round_records_an_outage_and_still_finishes(market_session):
+    client, market = market_session
+    pending = imported(client, datetime.now(UTC) + timedelta(days=7))
+    outage = {"slug": None}
+
+    def provider(request):
+        if outage["slug"] and request.url.path == "/markets/slug/one":
+            return httpx.Response(503)
+        return httpx.Response(200, json=market)
+
+    ledger = Ledger(os.environ["KESTREL_TEST_DATABASE_URL"])
+    with httpx.Client(transport=httpx.MockTransport(provider)) as http:
+        queue = SettlementQueue(ledger, Polymarket(http))
+        first = client.get(f"/v1/followup-runs/{queue.check_round(100)}").json()
+        outage["slug"] = pending
+        second = client.get(f"/v1/followup-runs/{queue.check_round(100)}").json()
+
+    for report, status in ((first, "no_change"), (second, "source_unavailable")):
+        assert report["status"] == "finished"
+        assert report["lane"] == "market-worker"
+        assert pending in report["planned"]
+        assert report["checked_count"] == report["planned_count"]
+        check = next(row for row in report["checks"] if row["event_slug"] == pending)
+        assert check["status"] == status
+        assert check["sources"] == [MARKET_URL]
+    assert second["source_failures"] >= 1
+    # A failed check never settles the market.
+    assert client.get(f"/v1/events/{pending}").json()["resolution"] is None

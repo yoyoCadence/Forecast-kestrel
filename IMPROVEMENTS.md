@@ -29,7 +29,7 @@ Coverage with the database enabled is 83%. The command-line entry points have no
 - [x] **IMP-04 `math_tools` edge cases** (74%): `bayes_odds` at 0 and 1 and for very
   large likelihood ratios, invalid inputs for all three functions, and
   `scenario_probability` weights that do not sum to one.
-- [ ] **IMP-05 `SettlementQueue.check_round`** (`kestrel/settlements.py`, 51%): one market
+- [x] **IMP-05 `SettlementQueue.check_round`** (`kestrel/settlements.py`, 51%): one market
   whose provider is unavailable is recorded as `source_unavailable` and the round still
   finishes, with a stub provider and no network.
 
