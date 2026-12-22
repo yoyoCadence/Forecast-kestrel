@@ -26,7 +26,7 @@ Coverage with the database enabled is 83%. The command-line entry points have no
 - [x] **IMP-03 `kestrel` CLI** (`kestrel/cli.py`, 0%): rejects paths outside `/v1/`,
   requires `KESTREL_API_TOKEN`, sends the bearer token and JSON body, prints the JSON
   response, and exits 1 with the status line on an error response or a network error.
-- [ ] **IMP-04 `math_tools` edge cases** (74%): `bayes_odds` at 0 and 1 and for very
+- [x] **IMP-04 `math_tools` edge cases** (74%): `bayes_odds` at 0 and 1 and for very
   large likelihood ratios, invalid inputs for all three functions, and
   `scenario_probability` weights that do not sum to one.
 - [ ] **IMP-05 `SettlementQueue.check_round`** (`kestrel/settlements.py`, 51%): one market
