@@ -54,6 +54,10 @@ Coverage of the long-running workers after round 1: `monitor.py` 52%, `markets.p
 - [x] **IMP-09 `market_slug` and `parse_provider_close` unit tests:** accepted URL shapes,
   the `marketSlug` query, and rejected hosts, schemes and paths; naive and invalid close
   times.
+- [x] **IMP-10 `kestrel-experiment` CLI** (`experiment_runner.py`, 64%): `register`
+  then `report` round-trips the arms, horizon and window; `--universe` without
+  `--universe-source` is a usage error; invalid or unknown trial names exit 1 with a
+  message; a missing `KESTREL_DATABASE_URL` is a usage error.
 
 ## Not proposed
 
