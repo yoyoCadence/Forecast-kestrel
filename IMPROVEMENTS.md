@@ -38,6 +38,23 @@ Coverage with the database enabled is 83%. The command-line entry points have no
 - [x] **IMP-06 README:** say that the test database is reset at the start of each run and
   must be a dedicated database whose name contains `test`.
 
+## Round 2 (2026-12-22)
+
+Coverage of the long-running workers after round 1: `monitor.py` 52%, `markets.py` 69%,
+`cohort_market_check.py` 64%, `experiment_runner.py` 64%.
+
+- [x] **IMP-07 Feed monitor `poll`:** a new matching item is stored once and starts one
+  run; the same story under another link adds nothing and repeats the same run ID; older
+  or unrelated items are ignored; a failing feed or an unknown event does not stop the
+  other watches; events past their deadline are not polled. Plus the 2 MB feed limit.
+- [ ] **IMP-08 `Polymarket.discover` on malformed search results:** a payload that is not
+  an object, or an event whose `markets` is `null`, currently raises `AttributeError` or
+  `TypeError` and becomes a 500. Treat it as provider data being unavailable (502), like
+  `request` already does for invalid JSON.
+- [ ] **IMP-09 `market_slug` and `parse_provider_close` unit tests:** accepted URL shapes,
+  the `marketSlug` query, and rejected hosts, schemes and paths; naive and invalid close
+  times.
+
 ## Not proposed
 
 - Replacing `httpx` in `fastapi.testclient` to silence the Starlette deprecation warning:
