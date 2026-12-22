@@ -47,11 +47,11 @@ Coverage of the long-running workers after round 1: `monitor.py` 52%, `markets.p
   run; the same story under another link adds nothing and repeats the same run ID; older
   or unrelated items are ignored; a failing feed or an unknown event does not stop the
   other watches; events past their deadline are not polled. Plus the 2 MB feed limit.
-- [ ] **IMP-08 `Polymarket.discover` on malformed search results:** a payload that is not
+- [x] **IMP-08 `Polymarket.discover` on malformed search results:** a payload that is not
   an object, or an event whose `markets` is `null`, currently raises `AttributeError` or
   `TypeError` and becomes a 500. Treat it as provider data being unavailable (502), like
   `request` already does for invalid JSON.
-- [ ] **IMP-09 `market_slug` and `parse_provider_close` unit tests:** accepted URL shapes,
+- [x] **IMP-09 `market_slug` and `parse_provider_close` unit tests:** accepted URL shapes,
   the `marketSlug` query, and rejected hosts, schemes and paths; naive and invalid close
   times.
 
