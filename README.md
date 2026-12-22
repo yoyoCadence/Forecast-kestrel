@@ -83,6 +83,10 @@ python -m ruff check .
 KESTREL_TEST_DATABASE_URL=postgresql://localhost/kestrel_test python -m pytest -q
 ```
 
+The integration tests empty the test database at the start of every run, so point
+`KESTREL_TEST_DATABASE_URL` at a dedicated database whose name contains `test`. Any
+other database name stops the run before anything is dropped.
+
 ## Evidence monitoring and evaluation
 
 Create the PS Portal question using
