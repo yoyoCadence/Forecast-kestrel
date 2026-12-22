@@ -6,7 +6,7 @@ or deployment. Each item lands as its own pull request; tick it here when it mer
 
 ## P1: reliability of the test suite
 
-- [ ] **IMP-01 Integration tests can be rerun on the same database.**
+- [x] **IMP-01 Integration tests can be rerun on the same database.**
   On a fresh database all 75 tests pass, but a second `pytest` run against the same
   `KESTREL_TEST_DATABASE_URL` fails `test_historical_pair_is_correctly_scored`
   (`paired["groups"]` is 6, expected 1) and sometimes
@@ -35,7 +35,7 @@ Coverage with the database enabled is 83%. The command-line entry points have no
 
 ## P3: developer docs
 
-- [ ] **IMP-06 README:** say that the test database is reset at the start of each run and
+- [x] **IMP-06 README:** say that the test database is reset at the start of each run and
   must be a dedicated database whose name contains `test`.
 
 ## Not proposed
