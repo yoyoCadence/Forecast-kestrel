@@ -206,9 +206,15 @@ class Polymarket:
                 "limit_per_type": limit,
             },
         )
+        events = payload.get("events") or [] if isinstance(payload, dict) else None
+        if not isinstance(events, list):
+            raise LedgerError(502, "Polymarket data is currently unavailable")
         matches = []
-        for event in payload.get("events", []):
-            for market in event.get("markets", []):
+        for event in events:
+            markets = event.get("markets") if isinstance(event, dict) else None
+            for market in markets if isinstance(markets, list) else []:
+                if not isinstance(market, dict):
+                    continue
                 if market.get("active") is not True or market.get("closed") is not False:
                     continue
                 if not market.get("slug") or not market.get("question") or not event.get("slug"):
