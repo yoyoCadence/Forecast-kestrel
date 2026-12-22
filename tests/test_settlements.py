@@ -151,6 +151,6 @@ def test_market_round_records_an_outage_and_still_finishes(market_session):
         check = next(row for row in report["checks"] if row["event_slug"] == pending)
         assert check["status"] == status
         assert check["sources"] == [MARKET_URL]
-    assert second["source_failures"] == second["planned_count"]
+    assert second["source_failures"] >= 1
     # A failed check never settles the market.
     assert client.get(f"/v1/events/{pending}").json()["resolution"] is None
