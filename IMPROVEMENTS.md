@@ -20,10 +20,10 @@ or deployment. Each item lands as its own pull request; tick it here when it mer
 
 Coverage with the database enabled is 83%. The command-line entry points have none.
 
-- [ ] **IMP-02 `kestrel-migrate`** (`kestrel/migrate.py`, 0%): `status` on an empty
+- [x] **IMP-02 `kestrel-migrate`** (`kestrel/migrate.py`, 0%): `status` on an empty
   database lists every migration as pending; `apply` then reports none pending; a
   missing `KESTREL_DATABASE_URL` exits with a usage error.
-- [ ] **IMP-03 `kestrel` CLI** (`kestrel/cli.py`, 0%): rejects paths outside `/v1/`,
+- [x] **IMP-03 `kestrel` CLI** (`kestrel/cli.py`, 0%): rejects paths outside `/v1/`,
   requires `KESTREL_API_TOKEN`, sends the bearer token and JSON body, prints the JSON
   response, and exits 1 with the status line on an error response or a network error.
 - [ ] **IMP-04 `math_tools` edge cases** (74%): `bayes_odds` at 0 and 1 and for very
