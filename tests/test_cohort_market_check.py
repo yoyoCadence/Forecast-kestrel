@@ -71,3 +71,84 @@ def test_unverified_state_has_no_market_outcome(values, status):
     result = check(**values)
     assert result["status"] == status
     assert "market_outcome" not in result
+
+
+def run_with(handler, row=ROW):
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        return check_contract(Polymarket(http), row)
+
+
+def test_contract_id_must_be_a_gamma_number():
+    with pytest.raises(ValueError, match="Invalid Gamma contract ID"):
+        run_with(lambda request: httpx.Response(200, json={}), {**ROW, "contract_id": "12/../34"})
+
+
+@pytest.mark.parametrize("response", [
+    httpx.Response(500),                                    # provider error → LedgerError
+    httpx.Response(404),                                    # unknown ID
+    httpx.Response(200, text="not json"),                   # unreadable body
+    httpx.Response(200, json=["a list"]),                   # not a market row
+    httpx.Response(200, json={"id": "12345", "slug": "fixture"}),   # no boolean "closed"
+])
+def test_missing_or_unreadable_gamma_row_is_provider_unavailable(response):
+    result = run_with(lambda request: response)
+    assert result["status"] == "provider_unavailable"
+    assert result["reason"] == "Missing or invalid Gamma row"
+    assert "market_outcome" not in result
+    assert result["settlement_url"] == "https://gamma-api.polymarket.com/markets/12345"
+
+
+def test_failed_slug_lookup_leaves_an_open_market_pending():
+    def response(request):
+        if request.url.path == "/markets/12345":
+            return httpx.Response(200, json={
+                "id": "12345", "slug": "fixture", "closed": False, "outcomes": ["Colts", "Eagles"],
+                "outcomePrices": ["0.4", "0.6"],
+            })
+        return httpx.Response(503)          # the exact-slug lookup is down
+    result = run_with(response)
+    assert result["status"] == "provider_pending"
+    assert result["settlement_url"] == "https://gamma-api.polymarket.com/markets/12345"
+
+
+@pytest.mark.parametrize("outcomes", [
+    ["Colts", "Eagles", "Draw"],            # not two outcomes
+    ["Colts", " "],                         # blank label
+    ["Colts", 7],                           # not text
+    '{"not": "an array"}',
+])
+def test_malformed_outcome_labels_require_review(outcomes):
+    result = check(outcomes=outcomes)
+    assert result["status"] == "requires_review"
+    assert result["reason"] == "Outcome labels differ from archive"
+
+
+def test_yes_target_needs_a_yes_no_contract():
+    row = {**ROW, "target": "Yes", "first_outcome": "Yes"}
+    market = {"id": "12345", "slug": "fixture", "closed": True, "umaResolutionStatus": "resolved",
+              "outcomes": ["Yes", "Maybe"], "outcomePrices": ["1", "0"]}
+    result = run_with(lambda request: httpx.Response(200, json=market), row)
+    assert result["status"] == "requires_review"
+    yes_no = run_with(lambda request: httpx.Response(200, json={**market, "outcomes": ["Yes", "No"]}), row)
+    assert (yes_no["status"], yes_no["market_outcome"]) == ("binary_payout", "yes")
+
+
+def test_check_cohort_reads_only_the_selected_contracts():
+    from kestrel.cohort_market_check import check_cohort
+
+    seen = []
+
+    def response(request):
+        seen.append(request.url.path)
+        contract = request.url.path.rsplit("/", 1)[-1]
+        return httpx.Response(200, json={
+            "id": contract, "slug": "fixture", "closed": True, "umaResolutionStatus": "resolved",
+            "outcomes": ["Colts", "Eagles"], "outcomePrices": ["0", "1"],
+        })
+
+    rows = {key: {**ROW, "contract_id": key, "category": "sports"} for key in ("111", "222", "333")}
+    with httpx.Client(transport=httpx.MockTransport(response)) as http:
+        results = check_cohort(Polymarket(http), rows, {"111", "333"}, verify_binance=True)
+    assert [r["contract_id"] for r in results] == ["111", "333"]
+    assert all(r["status"] == "binary_payout" and "price_fixing" not in r for r in results)
+    assert seen == ["/markets/111", "/markets/333"]

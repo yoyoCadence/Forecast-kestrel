@@ -59,6 +59,22 @@ Coverage of the long-running workers after round 1: `monitor.py` 52%, `markets.p
   `--universe-source` is a usage error; invalid or unknown trial names exit 1 with a
   message; a missing `KESTREL_DATABASE_URL` is a usage error.
 
+## Round 3 (2026-12-24)
+
+Coverage after round 2 (with the test database): `cohort_market_check.py` 64%,
+`settlements.py` 71%. Tests only; no behaviour change.
+
+- [x] **IMP-11 `check_contract` and `check_cohort` edge cases:** a contract ID that is not
+  a Gamma number is refused; an HTTP error, a 404, an unreadable body, a non-object row or
+  a row without a boolean `closed` all come back as `provider_unavailable`; a failed
+  exact-slug lookup leaves an open market `provider_pending`; three outcomes, a blank or
+  non-text label, or a non-array `outcomes` need review; a Yes target needs a Yes/No
+  contract; `check_cohort` reads only the selected IDs. 64% → 80%.
+- [x] **IMP-12 `kestrel-verify-markets` CLI** (`settlements.main`): an interval under 60
+  seconds or a limit outside 1–100 is a usage error; a missing `KESTREL_DATABASE_URL` is a
+  usage error; the default runs exactly one pass with the given limit; the provider's HTTP
+  client is closed after a pass and after a failing one. 71% → 99%.
+
 ## Not proposed
 
 - Replacing `httpx` in `fastapi.testclient` to silence the Starlette deprecation warning:
