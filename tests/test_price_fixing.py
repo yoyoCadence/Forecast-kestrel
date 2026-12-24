@@ -52,3 +52,73 @@ def test_wrong_or_unfinished_candle_never_produces_an_outcome():
     upcoming = observe("1401", now=FIXING - timedelta(milliseconds=1))
     assert upcoming["status"] == "scheduled"
     assert "outcome" not in upcoming
+
+
+def observe_raw(handler, *, row=ROW, now=FIXING):
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        return observe_binance_fixing(http, row, now=now)
+
+
+def candle(close="1401", **changes):
+    boundary = int(FIXING.timestamp()) * 1000
+    row = [boundary - 60_000, "1", "1", "1", close, "1", boundary - 1, "1", 1, "1", "1", "0"]
+    for index, value in changes.items():
+        row[int(index[1:])] = value
+    return row
+
+
+def never_called(request):
+    raise AssertionError("no request expected")
+
+
+@pytest.mark.parametrize("feed", [
+    "http://www.binance.com/en/trade/ETH_USDT",
+    "https://binance.com/en/trade/ETH_USDT",
+    "https://www.binance.com.evil.example/en/trade/ETH_USDT",
+    "https://www.binance.com/en/trade/ETHUSDT",
+    "https://www.binance.com/en/trade/eth_usdt",
+    "https://www.binance.com/en/futures/ETH_USDT",
+])
+def test_only_binance_spot_trade_pages_are_supported(feed):
+    assert observe_raw(never_called, row=dict(ROW, settlement_feed=feed)) == {"status": "unsupported_feed"}
+
+
+def test_a_fixing_off_the_minute_is_refused():
+    with pytest.raises(ValueError, match="whole minute"):
+        observe_raw(never_called, row=dict(ROW, observation_at="2026-12-14T17:00:30Z"))
+
+
+@pytest.mark.parametrize("handler", [
+    lambda request: httpx.Response(503),
+    lambda request: httpx.Response(200, content=b"not json"),
+    lambda request: (_ for _ in ()).throw(httpx.ConnectError("down", request=request)),
+])
+def test_provider_errors_are_unavailable_not_an_outcome(handler):
+    result = observe_raw(handler)
+    assert result["status"] == "provider_unavailable"
+    assert "outcome" not in result
+    assert result["source_url"].startswith(BINANCE_KLINES)
+
+
+@pytest.mark.parametrize("payload", [
+    {"rows": []},
+    [],
+    [candle(), candle()],
+    ["not a candle"],
+    [candle()[:11]],
+    [candle(c0=int(FIXING.timestamp()) * 1000)],
+    [candle(c4=1401)],
+    [candle("abc")],
+    [candle("Infinity")],
+    [candle("0")],
+    [candle("-5")],
+])
+def test_odd_candles_stay_unverified(payload):
+    result = observe_raw(lambda request: httpx.Response(200, json=payload))
+    assert result["status"] == "candle_unverified"
+    assert "outcome" not in result
+
+
+def test_comparison_passes_through_anything_not_observed():
+    for fixing in ({"status": "scheduled"}, {"status": "candle_unverified"}, {"status": "unsupported_feed"}):
+        assert compare_fixing("yes", fixing) == fixing
