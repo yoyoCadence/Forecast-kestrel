@@ -75,6 +75,19 @@ Coverage after round 2 (with the test database): `cohort_market_check.py` 64%,
   usage error; the default runs exactly one pass with the given limit; the provider's HTTP
   client is closed after a pass and after a failing one. 71% → 99%.
 
+## Round 4 (2026-12-24)
+
+Coverage after round 3 (with the test database): 91% overall; `price_fixing.py` 83%.
+Tests only; no behaviour change.
+
+- [x] **IMP-13 `observe_binance_fixing` refusals:** only `https://www.binance.com/en/trade/BASE_QUOTE`
+  pages are read (http, other hosts, look-alike hosts, a missing underscore, lower case and
+  futures pages are `unsupported_feed` without a request); a fixing off the minute raises;
+  an HTTP error, an unreadable body or a dropped connection is `provider_unavailable`;
+  a payload that is not exactly one 12-field candle for the minute, a non-text close, or a
+  close that is not a positive finite number stays `candle_unverified` with no outcome;
+  `compare_fixing` passes anything not observed through unchanged. 83% → 100%.
+
 ## Not proposed
 
 - Replacing `httpx` in `fastapi.testclient` to silence the Starlette deprecation warning:
