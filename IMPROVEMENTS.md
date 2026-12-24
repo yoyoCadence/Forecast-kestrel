@@ -104,6 +104,12 @@ Tests only; no behaviour change.
   `resolution_check` verifies only a final binary payout of the unchanged contract. One fix:
   an event whose `markets` is `null` raised `TypeError` (a 500); it is now the same 422 as
   any event without exactly one market. 82% → 100%.
+- [x] **IMP-16 `kestrel-monitor` and the cohort market check CLI**: the monitor needs
+  `--config`, at least 60 seconds between polls and `KESTREL_DATABASE_URL`, and polls once
+  by default; the market check refuses unknown contract IDs before any request, checks every
+  row when no ID is given, passes `--verify-binance` through, prints the results as JSON,
+  turns provider errors into a usage error, and closes its HTTP client either way.
+  `monitor.py` 82% → 98%, `cohort_market_check.py` 80% → 97%; 95% overall.
 
 ## Not proposed
 
