@@ -87,6 +87,14 @@ Tests only; no behaviour change.
   a payload that is not exactly one 12-field candle for the minute, a non-text close, or a
   close that is not a positive finite number stays `candle_unverified` with no outcome;
   `compare_fixing` passes anything not observed through unchanged. 83% → 100%.
+- [x] **IMP-14 `cohort_scoring` input checks** (82%): a CSV with the wrong header, a short
+  or long line, or a blank required value is refused with its line number; probabilities
+  must be finite and within 0–1; evidence links must be HTTPS without credentials; asset
+  rows need a Yes target, an HTTPS feed, a positive finite strike and a market capture
+  before the fixing; forecast timestamps must be in order and the market probability must
+  match the targeted midpoint (flipped for the second outcome); receipts need a known
+  outcome, HTTPS links, an effective time (except `excluded`) and a verification after the
+  market capture; the CLI prints the report and turns bad input into a usage error. 82% → 99%.
 
 ## Not proposed
 
