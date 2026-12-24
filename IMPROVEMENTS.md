@@ -95,6 +95,15 @@ Tests only; no behaviour change.
   match the targeted midpoint (flipped for the second outcome); receipts need a known
   outcome, HTTPS links, an effective time (except `excluded`) and a verification after the
   market capture; the CLI prints the report and turns bad input into a usage error. 82% → 99%.
+- [x] **IMP-15 Polymarket provider paths** (`markets.py`, 82%): import maps tokens by
+  outcome label and falls back to a one-market event; events with zero, several or
+  malformed markets, non-binary outcomes, duplicate or non-numeric token IDs and bad
+  condition IDs are refused (422); order books for another token or with invalid levels are
+  provider errors (502) and a missing book is empty; price history takes the latest point
+  within a day before the cut-off, ignores non-probabilities, and malformed history is a 502;
+  `resolution_check` verifies only a final binary payout of the unchanged contract. One fix:
+  an event whose `markets` is `null` raised `TypeError` (a 500); it is now the same 422 as
+  any event without exactly one market. 82% → 100%.
 
 ## Not proposed
 

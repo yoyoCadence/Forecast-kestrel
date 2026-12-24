@@ -66,8 +66,8 @@ class Polymarket:
         market = self.request(f"{GAMMA}/markets/slug/{slug}", missing_ok=True)
         if market is None:
             event = self.request(f"{GAMMA}/events/slug/{slug}", missing_ok=True)
-            markets = event.get("markets", []) if isinstance(event, dict) else []
-            if len(markets) != 1:
+            markets = event.get("markets") if isinstance(event, dict) else None
+            if not isinstance(markets, list) or len(markets) != 1:
                 raise LedgerError(422, "Select the exact binary market within the Polymarket event")
             market = markets[0]
         return market
